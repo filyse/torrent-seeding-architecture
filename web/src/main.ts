@@ -4404,7 +4404,7 @@ function buildTrackersSpoiler(
       });
       row.append(
         el("td", { className: "peer-table__mono" }, [t.url]),
-        el("td", {}, [t.message || "—"]),
+        el("td", { className: t.message ? "peer-table__msg" : "", title: t.message || "" }, [t.message || "—"]),
         el("td", { className: "peer-table__num" }, [String(t.num_peers)]),
         el("td", { className: "peer-table__num" }, [t.verified ? "✓" : "—"]),
         el("td", {}, [delBtn]),

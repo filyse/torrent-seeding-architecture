@@ -1921,6 +1921,12 @@ input.file-input::file-selector-button:hover {
   word-break: break-all;
 }
 
+.peer-table__msg {
+  color: var(--warn);
+  word-break: break-word;
+  min-width: 8rem;
+}
+
 .peer-table__addr {
   white-space: nowrap;
   word-break: normal;

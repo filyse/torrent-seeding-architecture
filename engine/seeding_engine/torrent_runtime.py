@@ -31,6 +31,7 @@ from seeding_engine.fastresume_io import (
 from seeding_engine.disk_queue import DiskQueue
 from seeding_engine.hash_queue import HashQueue
 from seeding_engine.seed_count import fetch_scrape
+from seeding_engine.tracker_status import tracker_announce_message
 from seeding_engine.storage_guard import assert_content_mounted, files_cover
 from seeding_engine.store import RuntimeHandle, RuntimeStore
 from seeding_engine.sysinfo import storage_kind
@@ -2313,11 +2314,7 @@ class LibtorrentTorrentRuntime(TorrentRuntime):
                             "tier": int(
                                 tr.get("tier", 0) if isinstance(tr, dict) else getattr(tr, "tier", 0) or 0
                             ),
-                            "message": str(
-                                tr.get("message", "")
-                                if isinstance(tr, dict)
-                                else getattr(tr, "message", "") or ""
-                            ),
+                            "message": tracker_announce_message(tr, self._lt),
                             "verified": bool(
                                 tr.get("verified", False)
                                 if isinstance(tr, dict)
