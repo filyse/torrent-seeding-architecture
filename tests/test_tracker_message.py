@@ -63,6 +63,26 @@ def test_timeout_hides_unreachable_interfaces():
     assert tracker_announce_message(tr, _Lt()) == "timed out"
 
 
+def test_verified_reply_hides_unreachable():
+    tr = {
+        "message": "",
+        "verified": True,
+        "last_error": {"value": 180, "category": "libtorrent"},
+        "endpoints": [_endpoint(180), _endpoint(180)],
+    }
+    assert tracker_announce_message(tr, _Lt()) == ""
+
+
+def test_verified_keeps_tracker_reply():
+    tr = {
+        "message": "unregistered torrent",
+        "verified": True,
+        "last_error": {"value": 180, "category": "libtorrent"},
+        "endpoints": [_endpoint(180)],
+    }
+    assert tracker_announce_message(tr, _Lt()) == "unregistered torrent"
+
+
 def test_only_unreachable_is_shown():
     tr = {
         "message": "",

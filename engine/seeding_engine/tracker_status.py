@@ -91,11 +91,16 @@ def _walk(lt, node, found: list[str]) -> None:
             _walk(lt, child, found)
 
 
+def _verified(tr) -> bool:
+    return bool(_get(tr, "verified", False))
+
+
 def tracker_announce_message(tr, lt) -> str:
     """Строка колонки «Сообщение».
 
-    Текст трекера важнее транспортной ошибки. Ошибку «интерфейс недоступен»
-    не показываем, когда с другого интерфейса есть конкретная причина.
+    Текст трекера важнее транспортной ошибки. Пометку «с этого адреса нет
+    маршрута» не показываем, если трекер уже ответил или с другого адреса
+    есть конкретная ошибка.
     """
     direct = str(_get(tr, "message", "") or "").strip()
     found: list[str] = []
@@ -105,6 +110,11 @@ def tracker_announce_message(tr, lt) -> str:
         if text and text not in ordered:
             ordered.append(text)
     useful = [text for text in ordered if text != _UNREACHABLE]
-    chosen = useful or ordered
+    # verified: анонсер уже прислал ответ. Пропуск с петли и чужого моста
+    # к этому ответу не относится.
+    if _verified(tr):
+        chosen = useful
+    else:
+        chosen = useful or ordered
     return "; ".join(chosen[:3])
 
