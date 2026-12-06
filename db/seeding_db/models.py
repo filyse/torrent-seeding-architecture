@@ -247,3 +247,20 @@ class UploadSample(Base):
     uploaded: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     # NULL = сэмпл ещё без приёма (строки до 0016). Не писать 0 — это раздуло бы дельту.
     downloaded: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+
+
+class TorrentTombstone(Base):
+    """Удалённая раздача. Снимок не возвращает её в каталог, а снимает с движка.
+
+    Иначе fastresume, который не стёрся при удалении, после рестарта
+    снова попадает в список под прежним id.
+    """
+
+    __tablename__ = "torrent_tombstones"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    info_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    engine_id: Mapped[str] = mapped_column(String(32), default="")
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

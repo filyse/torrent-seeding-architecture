@@ -104,3 +104,51 @@ async def test_snapshot_adopts_missing_torrent_and_not_its_copy():
         assert facets["engines"]["a2"] == 2
         assert facets["engine_sizes"]["a2"] == 50 + 777
     await engine.dispose()
+
+
+def test_adopt_skips_tombstoned_id_and_hash():
+    found = adopt_candidates(
+        [],
+        {"a2": {50: handle(50, info_hash="bb" * 20), 51: handle(51, info_hash="cc" * 20)}},
+        tombstone_ids={50},
+        tombstone_hashes={"cc" * 20},
+    )
+    assert found == []
+
+
+class _DropPool(_Pool):
+    def __init__(self, handles: dict) -> None:
+        super().__init__(handles)
+        self.removed: list[int] = []
+
+    async def remove_from_runtime(self, db_id: int, **_kwargs: object) -> bool:
+        self.removed.append(db_id)
+        self.handles.pop(db_id, None)
+        return True
+
+
+@pytest.mark.asyncio
+async def test_snapshot_drops_tombstone_instead_of_adopting():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as session:
+        repo = TorrentRepository(session)
+        await repo.create(
+            display_name="known",
+            save_path="/data/a2",
+            info_hash="aa" * 20,
+            engine_id="a2",
+        )
+        await repo.remember_deleted(50, "bb" * 20, "a2")
+        await session.commit()
+
+    pool = _DropPool({50: handle(50, info_hash="bb" * 20, name="ghost", size=777)})
+    await snapshot_once(pool, factory)
+
+    assert pool.removed == [50]
+    async with factory() as session:
+        rows = await TorrentRepository(session).list_all()
+        assert all(r.id != 50 for r in rows)
+    await engine.dispose()

@@ -1126,4 +1126,5 @@ async def delete_torrent(
             torrent_id,
             exc_info=True,
         )
+    await repo.remember_deleted(torrent_id, row.info_hash, row.engine_id)
     await repo.delete(torrent_id)

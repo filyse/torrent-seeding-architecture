@@ -18,6 +18,7 @@ from seeding_db.models import (
     TorrentMeter,
     TorrentRecord,
     TorrentStatus,
+    TorrentTombstone,
     UploadSample,
     UserRecord,
 )
@@ -467,6 +468,42 @@ class TorrentRepository:
         await self._session.delete(row)
         await self._session.flush()
         return True
+
+    async def remember_deleted(
+        self,
+        torrent_id: int,
+        info_hash: str | None,
+        engine_id: str,
+    ) -> None:
+        """Запомнить удаление, чтобы снимок не вернул эту раздачу с диска движка."""
+        ih = (info_hash or "").strip().lower() or None
+        row = await self._session.get(TorrentTombstone, torrent_id)
+        if row is None:
+            self._session.add(
+                TorrentTombstone(
+                    id=torrent_id,
+                    info_hash=ih,
+                    engine_id=engine_id or "",
+                )
+            )
+        else:
+            row.info_hash = ih or row.info_hash
+            if engine_id:
+                row.engine_id = engine_id
+        await self._session.flush()
+
+    async def tombstones(self) -> tuple[set[int], set[str]]:
+        result = await self._session.execute(
+            select(TorrentTombstone.id, TorrentTombstone.info_hash)
+        )
+        ids: set[int] = set()
+        hashes: set[str] = set()
+        for torrent_id, info_hash in result.all():
+            ids.add(int(torrent_id))
+            key = (info_hash or "").strip().lower()
+            if key:
+                hashes.add(key)
+        return ids, hashes
 
 
 class ApiKeyRepository:

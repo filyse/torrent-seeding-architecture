@@ -45,14 +45,23 @@ def _hash_key(value: object) -> str:
     return str(value or "").strip().lower()
 
 
-def adopt_candidates(rows, results: dict) -> list[tuple[str, int, dict]]:
+def adopt_candidates(
+    rows,
+    results: dict,
+    *,
+    tombstone_ids: set[int] | None = None,
+    tombstone_hashes: set[str] | None = None,
+) -> list[tuple[str, int, dict]]:
     """Раздачи на движке, которых нет в каталоге.
 
     Тот же info-hash уже в каталоге (в том числе на другом движке) не заводим
     второй раз. Из нескольких копий одного hash на движках берём меньший id.
+    Удалённые id и hash не возвращаем: их снимок снимает с движка.
     """
     known_ids = {r.id for r in rows}
     seen_hashes = {_hash_key(r.info_hash) for r in rows if _hash_key(r.info_hash)}
+    buried_ids = tombstone_ids or set()
+    buried_hashes = tombstone_hashes or set()
     now = time.time()
     found: list[tuple[str, int, dict]] = []
     for eid in sorted(results):
@@ -69,6 +78,8 @@ def adopt_candidates(rows, results: dict) -> list[tuple[str, int, dict]]:
             if now - float(added) < ADOPT_MIN_AGE_S:
                 continue
             ih = _hash_key(handle.get("info_hash"))
+            if int(db_id) in buried_ids or (ih and ih in buried_hashes):
+                continue
             if ih and ih in seen_hashes:
                 continue
             if ih:
@@ -192,8 +203,43 @@ async def snapshot_once(pool, session_factory, hub=None) -> int:
 
         await repo.bulk_update_runtime(updates)
         await repo.bulk_update_status(status_updates)
+        tomb_ids, tomb_hashes = await repo.tombstones()
+        known_ids = {r.id for r in rows}
+        known_hashes = {_hash_key(r.info_hash) for r in rows if _hash_key(r.info_hash)}
+        for eid, rt_map in results.items():
+            if not rt_map:
+                continue
+            for db_id, handle in list(rt_map.items()):
+                if db_id in known_ids:
+                    continue
+                ih = _hash_key(handle.get("info_hash"))
+                buried = int(db_id) in tomb_ids or (
+                    bool(ih) and ih in tomb_hashes and ih not in known_hashes
+                )
+                if not buried:
+                    continue
+                try:
+                    await pool.client_for(eid).remove_from_runtime(int(db_id))
+                    log.info(
+                        "dropped deleted torrent %s from engine %s",
+                        db_id,
+                        eid,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    log.warning(
+                        "failed to drop deleted torrent %s from engine %s: %s",
+                        db_id,
+                        eid,
+                        exc,
+                    )
+                rt_map.pop(db_id, None)
         adopted = 0
-        for eid, db_id, handle in adopt_candidates(rows, results):
+        for eid, db_id, handle in adopt_candidates(
+            rows,
+            results,
+            tombstone_ids=tomb_ids,
+            tombstone_hashes=tomb_hashes,
+        ):
             progress = float(handle.get("progress") or 0.0)
             raw_seeds = handle.get("num_seeds") if "num_seeds" in handle else None
             raw_leechers = handle.get("num_leechers") if "num_leechers" in handle else None
