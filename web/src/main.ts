@@ -596,11 +596,14 @@ const SORT_VALUES = [
   "up",
   "down",
   "peers",
+  "seeds",
   "uploaded",
   "ratio",
   "size",
   "progress",
   "engine",
+  "label",
+  "status",
 ] as const;
 type ListSort = (typeof SORT_VALUES)[number];
 const STATE_VALUES = [
@@ -4992,6 +4995,7 @@ function tableColumns(): TableColumn[] {
     {
       key: "status",
       label: "Статус",
+      sort: "status",
       cell: (t) => {
         const st = effectiveStatus(t);
         const badge = el("span", { className: badgeClass(st) }, [displayStatusLabel(t)]);
@@ -5025,11 +5029,11 @@ function tableColumns(): TableColumn[] {
     { key: "uploaded", label: "Отдано", sort: "uploaded", num: true, cell: (t) => fmtBytes(t.runtime?.total_uploaded) },
     { key: "down", label: "↓", sort: "down", num: true, cell: (t) => fmtRate(t.runtime?.download_rate) },
     { key: "up", label: "↑", sort: "up", num: true, cell: (t) => fmtRate(t.runtime?.upload_rate) },
-    { key: "seeds", label: "Сиды", num: true, cell: (t) => fmtSeeds(t.runtime?.num_seeds) },
+    { key: "seeds", label: "Сиды", sort: "seeds", num: true, cell: (t) => fmtSeeds(t.runtime?.num_seeds) },
     { key: "peers", label: "Пиры", sort: "peers", num: true, cell: (t) => fmtSeeds(t.runtime?.num_leechers) },
     { key: "added", label: "Добавлен", sort: "added", cell: (t) => fmtAddedCell(t.created_at) },
     { key: "engine", label: "Движок", sort: "engine", cell: (t) => (t.engine_id && t.engine_id.trim() ? t.engine_id : "—") },
-    { key: "label", label: "Метка", cell: (t) => (t.label && t.label.trim() ? t.label : "—") },
+    { key: "label", label: "Метка", sort: "label", cell: (t) => (t.label && t.label.trim() ? t.label : "—") },
   ];
 }
 
@@ -6859,11 +6863,14 @@ function mountListShell(root: HTMLElement): void {
     ["up", "Скорость"],
     ["down", "Скачивание"],
     ["peers", "Пиры"],
+    ["seeds", "Сиды"],
     ["uploaded", "Роздано всего"],
     ["ratio", "Рейтинг"],
     ["size", "Размер"],
     ["progress", "Прогресс"],
     ["engine", "Движок"],
+    ["label", "Метка"],
+    ["status", "Статус"],
   ]) {
     const o = el("option", { value: val }, [label]) as HTMLOptionElement;
     if (val === listSort) o.selected = true;

@@ -145,7 +145,7 @@ class TorrentRepository:
         """Страница раздач с фильтрами/сортировкой на стороне БД (масштабируется на 10k+).
 
         Фильтры: q (имя/метка/hash, подстрока), status, label, engine_id, state (по активности).
-        sort: added|name|up|down|peers|uploaded|ratio|size|progress|engine.
+        sort: added|name|up|down|peers|seeds|uploaded|ratio|size|progress|engine|label|status.
         «Живые» поля (up/down/peers/progress/uploaded/size) — снимок из фонового воркера.
         Возвращает (rows, total_matched)."""
         conds = []
@@ -224,6 +224,16 @@ class TorrentRepository:
         elif sort == "engine":
             # a1, a2, a3, b1 … c1. Одинаковая ширина номера, поэтому текстовый порядок совпадает.
             page_stmt = page_stmt.order_by(TorrentRecord.engine_id.asc(), tail)
+        elif sort == "label":
+            # Пустая метка — не имя, её в конец.
+            page_stmt = page_stmt.order_by(
+                nullslast(func.nullif(func.lower(TorrentRecord.label), "").asc()),
+                tail,
+            )
+        elif sort == "status":
+            page_stmt = page_stmt.order_by(TorrentRecord.status.asc(), tail)
+        elif sort == "seeds":
+            page_stmt = page_stmt.order_by(nullslast(TorrentRecord.seeds.desc()), tail)
         elif sort == "ratio":
             ratio = TorrentRecord.uploaded_total / func.nullif(TorrentRecord.size, 0)
             page_stmt = page_stmt.order_by(nullslast(ratio.desc()), tail)

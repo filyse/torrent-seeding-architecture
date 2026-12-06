@@ -163,3 +163,47 @@ async def test_repository_delete(db_session: AsyncSession):
     assert await repo.delete(row.id) is True
     assert await repo.get_by_id(row.id) is None
     assert await repo.delete(row.id) is False
+
+
+@pytest.mark.asyncio
+async def test_list_page_sorts_by_label_status_and_seeds(db_session: AsyncSession):
+    repo = TorrentRepository(db_session)
+    paused = await repo.create(
+        display_name="paused",
+        save_path="/p",
+        magnet_uri="magnet:?xt=urn:btih:" + "a" * 40,
+        label="Beta",
+        status=TorrentStatus.paused.value,
+    )
+    seeding = await repo.create(
+        display_name="seeding",
+        save_path="/p",
+        magnet_uri="magnet:?xt=urn:btih:" + "b" * 40,
+        label="alpha",
+        status=TorrentStatus.seeding.value,
+    )
+    downloading = await repo.create(
+        display_name="downloading",
+        save_path="/p",
+        magnet_uri="magnet:?xt=urn:btih:" + "c" * 40,
+        label="",
+        status=TorrentStatus.downloading.value,
+    )
+    paused.seeds = 1
+    seeding.seeds = 10
+    downloading.seeds = None
+    await db_session.commit()
+
+    by_label, total = await repo.list_page(sort="label")
+    assert total == 3
+    assert [row.display_name for row in by_label] == ["seeding", "paused", "downloading"]
+
+    by_status, _ = await repo.list_page(sort="status")
+    assert [row.status for row in by_status] == [
+        TorrentStatus.downloading.value,
+        TorrentStatus.paused.value,
+        TorrentStatus.seeding.value,
+    ]
+
+    by_seeds, _ = await repo.list_page(sort="seeds")
+    assert [row.display_name for row in by_seeds] == ["seeding", "paused", "downloading"]
