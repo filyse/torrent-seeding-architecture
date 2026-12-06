@@ -120,8 +120,12 @@
   docker exec <ENG>-seeding sh -c 'grep -E " 01 " /proc/net/tcp | grep <HEX> | wc -l'
   ```
 
-- [ ] Трекеры анонсятся успешно (на раздаче `verified=true`, без ошибок анонса):
-      выборочно `GET <ORCH>/api/v1/torrents/<id>/trackers`.
+- [ ] Трекеры анонсятся успешно (на раздаче `verified=true`). Выборочно
+      `GET <ORCH>/api/v1/torrents/<id>/trackers`. При `verified` колонка
+      «Сообщение» пустая или с текстом трекера: `skipping tracker announce
+      (unreachable)` туда не попадает (engine 1.6.24, спека `docs/TORRENT_STATUS.md`).
+      Эта строка при `verified=false` значит, что анонс не ушёл ни с одного
+      локального адреса, а не что трекер прислал отказ.
 - [ ] В покое раздачи в статусе `seeding`, не `error`. Сразу после рестарта
       волна `checking` — это проход по файлам, не скачивание и не сбой
       (спека: `docs/TORRENT_STATUS.md`). Одновременно идёт не больше лимита
