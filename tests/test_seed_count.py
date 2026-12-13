@@ -3,8 +3,13 @@
 from seeding_api.engine_pool import EnginePool
 from seeding_api.runtime_sync import runtime_from_snapshot
 from seeding_api.seed_count import display_seed_count as api_display
-from seeding_engine.seed_count import bdecode_complete, scrape_url
+from seeding_engine.seed_count import bdecode_complete, scrape_url, swarm_cache_ttl
 from seeding_engine.seed_count import display_seed_count as engine_display
+
+
+def test_empty_swarm_is_rechecked_soon():
+    assert swarm_cache_ttl(0, 0) == 45
+    assert swarm_cache_ttl(2, 1) == 180
 
 
 def test_unknown_scrape_is_not_zero():

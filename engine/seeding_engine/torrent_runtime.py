@@ -30,7 +30,7 @@ from seeding_engine.fastresume_io import (
 )
 from seeding_engine.disk_queue import DiskQueue
 from seeding_engine.hash_queue import HashQueue
-from seeding_engine.seed_count import fetch_scrape
+from seeding_engine.seed_count import fetch_scrape, swarm_cache_ttl
 from seeding_engine.tracker_status import tracker_announce_message
 from seeding_engine.storage_guard import assert_content_mounted, files_cover
 from seeding_engine.store import RuntimeHandle, RuntimeStore
@@ -2828,7 +2828,6 @@ class LibtorrentTorrentRuntime(TorrentRuntime):
     async def _refresh_swarm_seeds(self, limit: int = 8) -> None:
         """Несколько скрейпов за проход. libtorrent сам complete с анонса не пишет."""
         now = time.monotonic()
-        ttl = 30 * 60
         async with self._lock:
             handles = dict(self._handles)
         ids = list(handles)
@@ -2841,7 +2840,7 @@ class LibtorrentTorrentRuntime(TorrentRuntime):
             scanned = i + 1
             db_id = ids[(start + i) % len(ids)]
             hit = self._swarm_seeds.get(db_id)
-            if hit is not None and len(hit) >= 3 and now - hit[0] < ttl:
+            if hit is not None and len(hit) >= 3 and now - hit[0] < swarm_cache_ttl(hit[1], hit[2]):
                 continue
             url = _announce_url(handles[db_id])
             ih = _info_hash_bytes(handles[db_id])

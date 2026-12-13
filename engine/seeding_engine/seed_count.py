@@ -12,6 +12,18 @@ import urllib.parse
 import urllib.request
 
 
+# Пустой рой переспрашиваем скоро: первый скрейп новой раздачи часто 0/0,
+# и полчаса с этой цифрой список врёт, пока на трекере уже есть сиды.
+SWARM_CACHE_TTL_EMPTY = 45.0
+SWARM_CACHE_TTL = 3 * 60.0
+
+
+def swarm_cache_ttl(seeds: int, leechers: int) -> float:
+    if seeds <= 0 and leechers <= 0:
+        return SWARM_CACHE_TTL_EMPTY
+    return SWARM_CACHE_TTL
+
+
 def display_seed_count(num_complete: int | None) -> int | None:
     """Сколько сидов в рое по трекеру. None — скрейпа ещё не было."""
     if num_complete is None:
