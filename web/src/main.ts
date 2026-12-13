@@ -8814,14 +8814,23 @@ function openCreateTorrentDialog(
             });
             row.append(dl);
           } else {
-            await fetchJson<TorrentOut>(`/creator/tasks/${task.engine_id}/${task.id}/seed`, {
+            const seeded = await fetchJson<TorrentOut & {
+              catalog_note?: string;
+              catalog_warn?: boolean;
+            }>(`/creator/tasks/${task.engine_id}/${task.id}/seed`, {
               method: "POST",
               body: JSON.stringify({
                 label: labelCombo.value(),
                 display_name: paths.length === 1 ? nameInput.value.trim() : "",
               }),
             });
-            status.textContent = "✓ Создан и поставлен на раздачу";
+            status.textContent = seeded.catalog_note
+              ? `✓ На раздаче. ${seeded.catalog_note}`
+              : "✓ Создан и поставлен на раздачу";
+            if (seeded.catalog_warn) {
+              anyFailed = true;
+              row.classList.add("creator-task--fail");
+            }
           }
           row.classList.add("creator-task--ok");
         } catch (e) {

@@ -11,9 +11,10 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Query, Response
-from seeding_db.models import TorrentStatus
 from seeding_db.repository import TorrentRepository
 
+from seeding_api.catalog_client import catalog_client_from_env
+from seeding_api.catalog_publish import publish_folder
 from seeding_api.deps import DbSession, EnginePoolDep
 from seeding_api.engine_client import EngineClient
 from seeding_api.kafka_notify import publish_creator_deleted_async
@@ -22,10 +23,11 @@ from seeding_api.schemas import (
     CreatorBrowseItem,
     CreatorDeletedBatchIn,
     CreatorSeedIn,
+    CreatorSeedOut,
     CreatorTaskCreate,
     CreatorTaskOut,
-    TorrentOut,
 )
+from seeding_api.seed_place import matching_seeds, place_created_seed
 
 router = APIRouter()
 public_router = APIRouter()
@@ -184,7 +186,7 @@ async def download_task(engine_id: str, task_id: int, pool: EnginePoolDep):
     )
 
 
-@router.post("/tasks/{engine_id}/{task_id}/seed", response_model=TorrentOut, status_code=201)
+@router.post("/tasks/{engine_id}/{task_id}/seed", response_model=CreatorSeedOut, status_code=201)
 async def seed_task(
     engine_id: str,
     task_id: int,
@@ -208,24 +210,40 @@ async def seed_task(
     save_path = str(task.get("save_path") or "").strip()
     if not save_path:
         raise HTTPException(status_code=409, detail="task has no save_path")
-    display_name = body.display_name.strip() or str(task.get("name") or "").strip()
+    folder_name = str(task.get("name") or "").strip() or os.path.basename(save_path)
+    display_name = body.display_name.strip() or folder_name
 
     repo = TorrentRepository(session)
-    row = await repo.create(
-        display_name=display_name or os.path.basename(save_path),
-        save_path=save_path,
-        magnet_uri=None,
-        engine_id=engine_id,
-        label=body.label.strip(),
-    )
-    await session.flush()
-    await session.refresh(row)
+    named = await repo.find_by_display_names([folder_name, f"{folder_name}.torrent"])
+    existing = matching_seeds(named, engine_id, folder_name)
+    label = body.label.strip() or (existing[0].label if existing else "")
     try:
-        await client.register_torrent_file(row.id, payload, row.save_path, seed_mode=True)
+        row = await place_created_seed(
+            session,
+            pool,
+            existing=existing,
+            payload=payload,
+            save_path=save_path,
+            engine_id=engine_id,
+            display_name=display_name or os.path.basename(save_path),
+            label=label,
+        )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="engine unavailable") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    await repo.update_status(row.id, TorrentStatus.downloading.value)
-    await session.refresh(row)
-    return row
+
+    catalog = await publish_folder(
+        folder_name=folder_name,
+        torrent_bytes=payload,
+        client=catalog_client_from_env(),
+    )
+    out = CreatorSeedOut.model_validate(row)
+    return out.model_copy(
+        update={
+            "catalog_action": catalog.action,
+            "catalog_note": catalog.note,
+            "catalog_warn": catalog.warn,
+            "catalog_freshened": catalog.freshened,
+        }
+    )

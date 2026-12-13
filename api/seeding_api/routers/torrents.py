@@ -14,6 +14,7 @@ from seeding_api import engine_health
 from seeding_api.deps import DbSession, EnginePoolDep
 from seeding_api.migrate import cancel_migration, launch_migration
 from seeding_api.runtime_sync import apply_uploaded_carry, merge_runtime_into_row, runtime_from_snapshot
+from seeding_api.seed_place import place_created_seed
 from seeding_api.schemas import (
     BatchUploadItem,
     BatchUploadResult,
@@ -390,51 +391,25 @@ async def replace_torrent(
     if old is None:
         raise HTTPException(status_code=404, detail="torrent not found")
 
-    engine_id = old.engine_id
-    save_path = old.save_path
-    keep_label = old.label
-    old_display = old.display_name
-
-    # 1) Снять старую раздачу с раздачи; КОНТЕНТ на диске оставить (delete_files=False),
-    #    чтобы новый .torrent при recheck засчитал уже скачанные файлы.
-    try:
-        await pool.client_for_row(old).remove_from_runtime(
-            torrent_id,
-            delete_files=False,
-            save_path=save_path,
-            display_name=old_display,
-        )
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail="engine unavailable") from exc
-    await repo.delete(torrent_id)
-
-    # 2) Завести новую запись с тем же движком/путём/меткой.
-    new_label = label.strip() or keep_label
+    new_label = label.strip() or old.label
     new_display = display_name.strip() or (filename[: -len(".torrent")] or filename)
-    row = await repo.create(
-        display_name=new_display,
-        save_path=save_path,
-        magnet_uri=None,
-        engine_id=engine_id,
-        label=new_label,
-    )
-    await session.flush()
-    await session.refresh(row)
-
-    # 3) Добавить новый .torrent в тот же путь (seed_mode=False → recheck подхватит скачанное).
+    # Снять старую без удаления серий и поставить новый файл на тот же путь.
+    # seed_mode выключен: проверка засчитывает уже скачанные серии.
     try:
-        await pool.client_for(engine_id).register_torrent_file(
-            row.id, payload, save_path, seed_mode=False
+        return await place_created_seed(
+            session,
+            pool,
+            existing=[old],
+            payload=payload,
+            save_path=old.save_path,
+            engine_id=old.engine_id,
+            display_name=new_display,
+            label=new_label,
         )
     except httpx.HTTPError as exc:
-        await repo.delete(row.id)
         raise HTTPException(status_code=502, detail="engine unavailable") from exc
     except ValueError as exc:
-        await repo.delete(row.id)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    await repo.update_status(row.id, TorrentStatus.downloading.value)
-    await session.refresh(row)
-    return row
 
 
 @router.post("/url", response_model=TorrentOut, status_code=201)

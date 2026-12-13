@@ -165,6 +165,15 @@ class CreatorSeedIn(BaseModel):
     display_name: str = Field(default="", max_length=512)
 
 
+class CreatorSeedOut(TorrentOut):
+    """Раздача поставлена. Поля каталога пустые, если в каталог не ходили."""
+
+    catalog_action: str = ""
+    catalog_note: str = ""
+    catalog_warn: bool = False
+    catalog_freshened: bool = False
+
+
 class CreatorDeletedTaskIn(BaseModel):
     id: int
     name: str = ""
