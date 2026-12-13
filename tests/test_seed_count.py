@@ -30,6 +30,13 @@ def test_scrape_url_and_complete_field():
     url = scrape_url("https://tr.example/announce.php?passkey=abc", ih)
     assert url is not None
     assert url.startswith("https://tr.example/scrape.php?passkey=abc&info_hash=")
+    spaced = bytearray(b"b" * 20)
+    spaced[4] = 0x20
+    spaced_url = scrape_url("https://tr.example/announce", bytes(spaced))
+    assert spaced_url is not None
+    encoded = spaced_url.split("info_hash=", 1)[1]
+    assert "%20" in encoded
+    assert "+" not in encoded
     raw = b"d8:completei6e10:incompletei2ee"
     assert bdecode_complete(raw) == 6
     from seeding_engine.seed_count import bdecode_int

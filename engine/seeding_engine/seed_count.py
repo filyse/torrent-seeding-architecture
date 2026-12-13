@@ -41,7 +41,9 @@ def scrape_url(announce_url: str, info_hash: bytes) -> str | None:
     if "announce" not in announce_url or len(info_hash) != 20:
         return None
     url = announce_url.replace("announce", "scrape", 1)
-    q = urllib.parse.urlencode({"info_hash": info_hash})
+    # quote_plus превращает байт 0x20 в «+». Трекер ищет другой хеш и отвечает
+    # без complete/incomplete, и строка в списке остаётся пустой навсегда.
+    q = "info_hash=" + urllib.parse.quote(info_hash, safe="")
     return url + ("&" if "?" in url else "?") + q
 
 
