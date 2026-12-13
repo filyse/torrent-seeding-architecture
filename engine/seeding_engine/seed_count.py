@@ -14,8 +14,8 @@ import urllib.request
 
 # Пустой рой переспрашиваем скоро: первый скрейп новой раздачи часто 0/0,
 # и полчаса с этой цифрой список врёт, пока на трекере уже есть сиды.
-SWARM_CACHE_TTL_EMPTY = 45.0
-SWARM_CACHE_TTL = 3 * 60.0
+SWARM_CACHE_TTL_EMPTY = 20.0
+SWARM_CACHE_TTL = 60.0
 
 
 def swarm_cache_ttl(seeds: int, leechers: int) -> float:

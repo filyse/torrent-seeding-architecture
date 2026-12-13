@@ -2825,30 +2825,54 @@ class LibtorrentTorrentRuntime(TorrentRuntime):
             return None
         return hit[2]
 
-    async def _refresh_swarm_seeds(self, limit: int = 8) -> None:
-        """Несколько скрейпов за проход. libtorrent сам complete с анонса не пишет."""
+    async def _refresh_swarm_seeds(self, limit: int = 16) -> None:
+        """Несколько скрейпов за проход. libtorrent сам complete с анонса не пишет.
+
+        Сначала раздачи без цифр и с нулём: иначе первая пустая цифра стоит в
+        списке, пока очередь из сотни раздач не дойдёт до них снова.
+        """
         now = time.monotonic()
         async with self._lock:
             handles = dict(self._handles)
         ids = list(handles)
         if not ids:
             return
-        start = self._scrape_cursor % len(ids)
-        picked: list[tuple[int, str, bytes]] = []
-        scanned = 0
-        for i in range(len(ids)):
-            scanned = i + 1
-            db_id = ids[(start + i) % len(ids)]
-            hit = self._swarm_seeds.get(db_id)
-            if hit is not None and len(hit) >= 3 and now - hit[0] < swarm_cache_ttl(hit[1], hit[2]):
-                continue
+
+        def stale(hit) -> bool:
+            if hit is None or len(hit) < 3:
+                return True
+            return now - hit[0] >= swarm_cache_ttl(hit[1], hit[2])
+
+        def pack(db_id: int) -> tuple[int, str, bytes] | None:
             url = _announce_url(handles[db_id])
             ih = _info_hash_bytes(handles[db_id])
             if url and ih:
-                picked.append((db_id, url, ih))
-            if len(picked) >= limit:
-                break
-        self._scrape_cursor = (start + scanned) % len(ids)
+                return (db_id, url, ih)
+            return None
+
+        empties: list[tuple[int, str, bytes]] = []
+        rest: list[tuple[int, str, bytes]] = []
+        start = self._scrape_cursor % len(ids)
+        for i in range(len(ids)):
+            db_id = ids[(start + i) % len(ids)]
+            hit = self._swarm_seeds.get(db_id)
+            if not stale(hit):
+                continue
+            item = pack(db_id)
+            if item is None:
+                continue
+            if hit is None or (hit[1] <= 0 and hit[2] <= 0):
+                empties.append(item)
+            else:
+                rest.append(item)
+        budget = max(0, limit - min(8, len(empties)))
+        taken_rest = rest[:budget]
+        if taken_rest:
+            last_id = taken_rest[-1][0]
+            self._scrape_cursor = (ids.index(last_id) + 1) % len(ids)
+        else:
+            self._scrape_cursor = (start + 1) % len(ids)
+        picked = empties[:8] + taken_rest
         if not picked:
             return
 

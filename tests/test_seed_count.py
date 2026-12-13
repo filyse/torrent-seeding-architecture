@@ -8,8 +8,8 @@ from seeding_engine.seed_count import display_seed_count as engine_display
 
 
 def test_empty_swarm_is_rechecked_soon():
-    assert swarm_cache_ttl(0, 0) == 45
-    assert swarm_cache_ttl(2, 1) == 180
+    assert swarm_cache_ttl(0, 0) == 20
+    assert swarm_cache_ttl(2, 1) == 60
 
 
 def test_unknown_scrape_is_not_zero():
