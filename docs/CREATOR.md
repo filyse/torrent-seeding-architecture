@@ -17,6 +17,7 @@ web (модал «Создать торрент» / «Очередь созда�
 
 - **engine** (`engine/seeding_engine/creator.py`, `CreatorService`): обзор диска,
   постановка задачи, статус/прогресс, отмена, байты `.torrent`. Piece size 16 МБ.
+  В файл сразу пишется анонсер `https://rdbtr.rudub.space/announce.php`.
   Проверка последовательности серий (S01E05 / `[05]` / `_05_`) — опциональна, по
   умолчанию **выключена**. Защита от path traversal (`_sanitize` держит путь внутри
   `SEEDING_DATA_ROOT`).

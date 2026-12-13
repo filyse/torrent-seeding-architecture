@@ -22,6 +22,9 @@ from enum import Enum
 log = logging.getLogger(__name__)
 
 PIECE_SIZE = 16 * 1024 * 1024  # 16 МБ, как в оригинальном torrent_api
+# Без анонсера клиент не знает трекер: вчерашние раздачи на CT400 так и остались
+# без сидов. Сайт файл не дописывает, адрес должен быть в .torrent с рождения.
+ANNOUNCE_URL = "https://rdbtr.rudub.space/announce.php"
 
 # Хеширование выносим в ОТДЕЛЬНЫЙ процесс (start method "spawn"), чтобы CPU/IO-bound
 # работа libtorrent не держала GIL и не блокировала событийный цикл движка. spawn
@@ -225,6 +228,7 @@ def _hash_worker(abs_src: str, piece_size: int, progress_q, cancel_ev) -> None:
         ct = lt.create_torrent(fs, piece_size, flags=flags)
         ct.set_creator("RelaySeed")
         ct.set_comment("Created by RelaySeed")
+        ct.add_tracker(ANNOUNCE_URL)
 
         num_pieces = ct.num_pieces() or 1
         last_report = [0.0]

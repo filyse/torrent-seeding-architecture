@@ -203,6 +203,7 @@ def test_creator_service_builds_v1_torrent(monkeypatch, tmp_path):
         assert t.torrent_bytes is not None
         decoded = lt.bdecode(t.torrent_bytes)
         assert b"info" in decoded
+        assert decoded[b"announce"] == b"https://rdbtr.rudub.space/announce.php"
         assert t.save_path == str(tmp_path / "b1")
     finally:
         svc.shutdown()
