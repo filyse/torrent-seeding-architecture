@@ -6842,6 +6842,57 @@ body:has(.login-overlay) {
   flex-wrap: nowrap;
 }
 
+.cabinet-pref__control:has(.cabinet-key) {
+  justify-content: stretch;
+  overflow: visible;
+}
+
+.cabinet-key {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.cabinet-key__row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.cabinet-key__row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  padding: 0.38rem 0.65rem;
+  font: inherit;
+  line-height: 1.2;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.cabinet-key__row input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cabinet-key__row .btn {
+  flex: 0 0 auto;
+}
+
+.cabinet-key__status {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--muted);
+  text-align: right;
+}
+
 .cabinet-seg .view-switch__btn {
   font-size: 0.8rem;
   padding: 0.32rem 0.65rem;
@@ -6863,6 +6914,10 @@ body:has(.login-overlay) {
   .cabinet-pref__control .select,
   .cabinet-pref__control .label-combo {
     width: 100%;
+  }
+
+  .cabinet-key__status {
+    text-align: left;
   }
 }
 

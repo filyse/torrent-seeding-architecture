@@ -11265,6 +11265,58 @@ function cabinetPrefRow(label: string, control: HTMLElement): HTMLElement {
   ]);
 }
 
+function cabinetCatalogKeyGroup(me: MeOut): HTMLElement {
+  const status = el("p", { className: "cabinet-key__status" }, [
+    me.catalog_key_set
+      ? `Задан, начинается с ${me.catalog_key_hint || "…"}.`
+      : "Не задан. Без него ваши торренты в каталог не уходят.",
+  ]);
+  const input = el("input", {
+    type: "password",
+    autocomplete: "off",
+    spellcheck: "false",
+    placeholder: "Ключ аккаунта в каталоге",
+  }) as HTMLInputElement;
+  const save = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Сохранить"]);
+  const clear = el("button", { type: "button", className: "btn btn--sm" }, ["Очистить"]);
+  const apply = async (api_key: string) => {
+    save.setAttribute("disabled", "");
+    clear.setAttribute("disabled", "");
+    try {
+      const saved = await fetchJson<{ catalog_key_set: boolean; catalog_key_hint: string }>(
+        "/auth/me/catalog-key",
+        { method: "PUT", body: JSON.stringify({ api_key }) },
+      );
+      if (currentMe) {
+        currentMe.catalog_key_set = saved.catalog_key_set;
+        currentMe.catalog_key_hint = saved.catalog_key_hint;
+      }
+      status.textContent = saved.catalog_key_set
+        ? `Задан, начинается с ${saved.catalog_key_hint}.`
+        : "Не задан. Без него ваши торренты в каталог не уходят.";
+      input.value = "";
+      showToast(saved.catalog_key_set ? "Ключ каталога сохранён" : "Ключ каталога очищен");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Не удалось сохранить ключ", true);
+    } finally {
+      save.removeAttribute("disabled");
+      clear.removeAttribute("disabled");
+    }
+  };
+  save.addEventListener("click", () => void apply(input.value.trim()));
+  clear.addEventListener("click", () => void apply(""));
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") void apply(input.value.trim());
+  });
+  const control = el("div", { className: "cabinet-key" }, [
+    el("div", { className: "cabinet-key__row" }, [input, save, clear]),
+    status,
+  ]);
+  return cabinetPrefGroup("Каталог", "Свой ключ RuDub. Им заливаются торренты, которые создаёте вы.", [
+    cabinetPrefRow("Ключ", control),
+  ]);
+}
+
 function cabinetPrefGroup(title: string, hint: string | null, rows: HTMLElement[]): HTMLElement {
   const box = el("section", { className: "cabinet-pref-group" }, [
     el("h3", { className: "cabinet-pref-group__title" }, [title]),
@@ -11317,56 +11369,6 @@ function mountCabinetShell(root: HTMLElement): void {
     outBtn.addEventListener("click", () => void doLogout());
     actions.append(switchBtn, outBtn);
     profileBody.append(who, actions);
-    if (me.source === "session") {
-      const keyStatus = el("p", { className: "field__hint" }, [
-        me.catalog_key_set
-          ? `Задан, начинается с ${me.catalog_key_hint || "…"}.`
-          : "Не задан. Без него ваши торренты в каталог не уходят.",
-      ]);
-      const keyInput = el("input", {
-        type: "password",
-        autocomplete: "off",
-        spellcheck: "false",
-        placeholder: "Ключ вашего аккаунта в каталоге",
-      }) as HTMLInputElement;
-      const saveKey = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Сохранить"]);
-      const clearKey = el("button", { type: "button", className: "btn btn--sm" }, ["Очистить"]);
-      const applyKey = async (api_key: string) => {
-        saveKey.setAttribute("disabled", "");
-        clearKey.setAttribute("disabled", "");
-        try {
-          const saved = await fetchJson<{ catalog_key_set: boolean; catalog_key_hint: string }>(
-            "/auth/me/catalog-key",
-            { method: "PUT", body: JSON.stringify({ api_key }) },
-          );
-          if (currentMe) {
-            currentMe.catalog_key_set = saved.catalog_key_set;
-            currentMe.catalog_key_hint = saved.catalog_key_hint;
-          }
-          keyStatus.textContent = saved.catalog_key_set
-            ? `Задан, начинается с ${saved.catalog_key_hint}.`
-            : "Не задан. Без него ваши торренты в каталог не уходят.";
-          keyInput.value = "";
-          showToast(saved.catalog_key_set ? "Ключ каталога сохранён" : "Ключ каталога очищен");
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : "Не удалось сохранить ключ", true);
-        } finally {
-          saveKey.removeAttribute("disabled");
-          clearKey.removeAttribute("disabled");
-        }
-      };
-      saveKey.addEventListener("click", () => void applyKey(keyInput.value.trim()));
-      clearKey.addEventListener("click", () => void applyKey(""));
-      profileBody.append(
-        el("div", { className: "field__label" }, ["Ключ каталога RuDub"]),
-        keyStatus,
-        keyInput,
-        el("div", { className: "btn-row" }, [saveKey, clearKey]),
-        el("p", { className: "field__hint" }, [
-          "У каждого, кто входит по логину, свой ключ. Общий ключ сервера не используется.",
-        ]),
-      );
-    }
   }
   profile.append(profileBody);
 
@@ -11467,6 +11469,7 @@ function mountCabinetShell(root: HTMLElement): void {
     cabinetPrefGroup("При добавлении", "Какая метка подставляется в новое окно добавления.", [
       cabinetPrefRow("Метка", labelCombo.control),
     ]),
+    ...(me?.source === "session" ? [cabinetCatalogKeyGroup(me)] : []),
   );
   prefs.append(prefsBody);
 
