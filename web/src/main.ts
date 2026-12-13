@@ -11267,9 +11267,7 @@ function cabinetPrefRow(label: string, control: HTMLElement): HTMLElement {
 
 function cabinetCatalogKeyGroup(me: MeOut): HTMLElement {
   const status = el("p", { className: "cabinet-key__status" }, [
-    me.catalog_key_set
-      ? `Задан, начинается с ${me.catalog_key_hint || "…"}.`
-      : "Не задан. Без него ваши торренты в каталог не уходят.",
+    me.catalog_key_set ? `Задан · ${me.catalog_key_hint || "…"}` : "Не задан",
   ]);
   const input = el("input", {
     type: "password",
@@ -11292,8 +11290,8 @@ function cabinetCatalogKeyGroup(me: MeOut): HTMLElement {
         currentMe.catalog_key_hint = saved.catalog_key_hint;
       }
       status.textContent = saved.catalog_key_set
-        ? `Задан, начинается с ${saved.catalog_key_hint}.`
-        : "Не задан. Без него ваши торренты в каталог не уходят.";
+        ? `Задан · ${saved.catalog_key_hint}`
+        : "Не задан";
       input.value = "";
       showToast(saved.catalog_key_set ? "Ключ каталога сохранён" : "Ключ каталога очищен");
     } catch (err) {
