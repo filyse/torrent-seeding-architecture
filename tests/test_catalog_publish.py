@@ -6,7 +6,13 @@ import hashlib
 import httpx
 import pytest
 
-from seeding_api.catalog_client import CatalogClient, CatalogError
+from seeding_api.catalog_client import (
+    CatalogClient,
+    CatalogError,
+    CatalogKeyError,
+    catalog_key_hint,
+    normalize_catalog_api_key,
+)
 from seeding_api.catalog_names import normalize_title, parse_release_folder, search_queries
 from seeding_api.catalog_publish import QuartetGate, match_release, publish_folder, quality_plan
 from seeding_api.seed_place import matching_seeds
@@ -45,6 +51,18 @@ INFO = {
     b"piece length": 16,
     b"pieces": b"\x11" * 20,
 }
+
+
+def test_catalog_key_hint_hides_the_secret():
+    secret = "hls_" + "a" * 40
+    hint = catalog_key_hint(secret)
+    assert hint == "hls_aaaa…"
+    assert secret not in hint
+    assert catalog_key_hint("") == ""
+    assert normalize_catalog_api_key("  " + secret + "  ") == secret
+    assert normalize_catalog_api_key("") == ""
+    with pytest.raises(CatalogKeyError):
+        normalize_catalog_api_key("too short")
 
 
 def test_parse_screenshot_folders():
@@ -151,6 +169,18 @@ FOLDERS = {
     "hd720": "12.12.12.s01.HD720p.WEBRip.Rus.RuDub.tv",
     "hd1080": "12.12.12.s01.HD1080p.WEBRip.Rus.RuDub.tv",
 }
+
+
+@pytest.mark.asyncio
+async def test_missing_personal_key_skips_catalog():
+    result = await publish_folder(
+        folder_name=FOLDERS["hd1080"],
+        torrent_bytes=torrent_bytes(INFO),
+        client=None,
+        gate=QuartetGate(),
+    )
+    assert result.action == "no_key"
+    assert result.warn is False
 
 
 @pytest.mark.asyncio

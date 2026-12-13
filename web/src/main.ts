@@ -434,6 +434,8 @@ type MeOut = {
   avatar?: string;
   last_login_at?: string | null;
   expires_at?: string | null;
+  catalog_key_set?: boolean;
+  catalog_key_hint?: string;
 };
 type SessionOut = {
   id: number;
@@ -11315,6 +11317,56 @@ function mountCabinetShell(root: HTMLElement): void {
     outBtn.addEventListener("click", () => void doLogout());
     actions.append(switchBtn, outBtn);
     profileBody.append(who, actions);
+    if (me.source === "session") {
+      const keyStatus = el("p", { className: "field__hint" }, [
+        me.catalog_key_set
+          ? `Задан, начинается с ${me.catalog_key_hint || "…"}.`
+          : "Не задан. Без него ваши торренты в каталог не уходят.",
+      ]);
+      const keyInput = el("input", {
+        type: "password",
+        autocomplete: "off",
+        spellcheck: "false",
+        placeholder: "Ключ вашего аккаунта в каталоге",
+      }) as HTMLInputElement;
+      const saveKey = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Сохранить"]);
+      const clearKey = el("button", { type: "button", className: "btn btn--sm" }, ["Очистить"]);
+      const applyKey = async (api_key: string) => {
+        saveKey.setAttribute("disabled", "");
+        clearKey.setAttribute("disabled", "");
+        try {
+          const saved = await fetchJson<{ catalog_key_set: boolean; catalog_key_hint: string }>(
+            "/auth/me/catalog-key",
+            { method: "PUT", body: JSON.stringify({ api_key }) },
+          );
+          if (currentMe) {
+            currentMe.catalog_key_set = saved.catalog_key_set;
+            currentMe.catalog_key_hint = saved.catalog_key_hint;
+          }
+          keyStatus.textContent = saved.catalog_key_set
+            ? `Задан, начинается с ${saved.catalog_key_hint}.`
+            : "Не задан. Без него ваши торренты в каталог не уходят.";
+          keyInput.value = "";
+          showToast(saved.catalog_key_set ? "Ключ каталога сохранён" : "Ключ каталога очищен");
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : "Не удалось сохранить ключ", true);
+        } finally {
+          saveKey.removeAttribute("disabled");
+          clearKey.removeAttribute("disabled");
+        }
+      };
+      saveKey.addEventListener("click", () => void applyKey(keyInput.value.trim()));
+      clearKey.addEventListener("click", () => void applyKey(""));
+      profileBody.append(
+        el("div", { className: "field__label" }, ["Ключ каталога RuDub"]),
+        keyStatus,
+        keyInput,
+        el("div", { className: "btn-row" }, [saveKey, clearKey]),
+        el("p", { className: "field__hint" }, [
+          "У каждого, кто входит по логину, свой ключ. Общий ключ сервера не используется.",
+        ]),
+      );
+    }
   }
   profile.append(profileBody);
 

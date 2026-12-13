@@ -641,6 +641,14 @@ class UserRepository:
         await self._session.flush()
         return row
 
+    async def set_catalog_api_key(self, user_id: int, api_key: str) -> UserRecord | None:
+        row = await self.get_by_id(user_id)
+        if row is None:
+            return None
+        row.catalog_api_key = api_key
+        await self._session.flush()
+        return row
+
     async def set_avatar(self, user_id: int, avatar: str) -> UserRecord | None:
         row = await self.get_by_id(user_id)
         if row is None:

@@ -22,6 +22,29 @@ class CatalogError(Exception):
         self.duplicate = duplicate
 
 
+class CatalogKeyError(ValueError):
+    pass
+
+
+def normalize_catalog_api_key(value: str | None) -> str:
+    """Пустая строка стирает ключ. Иначе одна строка без пробелов, её целиком не показываем."""
+    text = (value or "").strip()
+    if not text:
+        return ""
+    if any(ch.isspace() for ch in text) or not 20 <= len(text) <= 200:
+        raise CatalogKeyError("Ключ каталога — одна строка без пробелов")
+    return text
+
+
+def catalog_key_hint(value: str | None) -> str:
+    text = (value or "").strip()
+    if not text:
+        return ""
+    if len(text) <= 8:
+        return "задан"
+    return text[:8] + "…"
+
+
 class CatalogClient:
     def __init__(
         self,
@@ -136,8 +159,8 @@ class CatalogClient:
         raise CatalogError(detail or f"каталог ответил {response.status_code}", duplicate=duplicate)
 
 
-def catalog_client_from_env() -> CatalogClient | None:
-    key = os.getenv("SEEDING_CATALOG_API_KEY", "").strip()
+def catalog_client_for_key(api_key: str) -> CatalogClient | None:
+    key = (api_key or "").strip()
     if not key:
         return None
     base = os.getenv("SEEDING_CATALOG_API_BASE", DEFAULT_BASE).strip() or DEFAULT_BASE
@@ -146,6 +169,18 @@ def catalog_client_from_env() -> CatalogClient | None:
     except ValueError:
         channel = 2
     return CatalogClient(base, key, channel=channel)
+
+
+async def catalog_client_for_principal(session, principal) -> CatalogClient | None:
+    """Ключ берётся у вошедшего по логину. Общего ключа на весь CT400 нет."""
+    if getattr(principal, "source", "") != "session":
+        return None
+    from seeding_db.repository import UserRepository
+
+    user = await UserRepository(session).get_by_username(getattr(principal, "name", ""))
+    if user is None:
+        return None
+    return catalog_client_for_key(user.catalog_api_key)
 
 
 def _error_detail(response: httpx.Response) -> str:

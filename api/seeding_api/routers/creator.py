@@ -10,10 +10,11 @@ import os
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from seeding_db.repository import TorrentRepository
 
-from seeding_api.catalog_client import catalog_client_from_env
+from seeding_api.auth import Principal, require_auth
+from seeding_api.catalog_client import catalog_client_for_principal
 from seeding_api.catalog_publish import publish_folder
 from seeding_api.deps import DbSession, EnginePoolDep
 from seeding_api.engine_client import EngineClient
@@ -193,6 +194,7 @@ async def seed_task(
     body: CreatorSeedIn,
     session: DbSession,
     pool: EnginePoolDep,
+    principal: Principal = Depends(require_auth),
 ):
     client = _client(pool, engine_id)
     try:
@@ -236,7 +238,7 @@ async def seed_task(
     catalog = await publish_folder(
         folder_name=folder_name,
         torrent_bytes=payload,
-        client=catalog_client_from_env(),
+        client=await catalog_client_for_principal(session, principal),
     )
     out = CreatorSeedOut.model_validate(row)
     return out.model_copy(

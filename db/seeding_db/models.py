@@ -97,6 +97,8 @@ class UserRecord(Base):
     # Аватар профиля: либо id пресета ("aurora", "brand", "initials", …), либо data-URL
     # загруженной картинки. Пусто = автоаватар с инициалами. Отдаётся в /auth/me.
     avatar: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Ключ каталога RuDub этого человека. Пусто — его «Создать и раздавать» в каталог не ходит.
+    catalog_api_key: Mapped[str] = mapped_column(Text, default="", server_default="")
 
 
 class SessionRecord(Base):

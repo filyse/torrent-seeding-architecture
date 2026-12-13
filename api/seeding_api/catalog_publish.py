@@ -124,7 +124,7 @@ async def publish_folder(
     if not announce:
         return CatalogPublishResult("no_announce", "Анонсер пуст, в каталог не отправлено", warn=True)
     if client is None:
-        return CatalogPublishResult("disabled")
+        return CatalogPublishResult("no_key", "Ключ каталога не задан в кабинете")
 
     keeper = gate or default_gate
     try:

@@ -14,6 +14,7 @@ from seeding_db.repository import (
     UserRepository,
 )
 
+from seeding_api.catalog_client import CatalogKeyError, catalog_key_hint, normalize_catalog_api_key
 from seeding_api.auth import (
     ROLE_LEVEL,
     Principal,
@@ -178,11 +179,16 @@ async def whoami(
     avatar = ""
     last_login_at = None
     expires_at = None
+    catalog_key_set = False
+    catalog_key_hint_value = ""
     if principal.source == "session":
         user = await UserRepository(session).get_by_username(principal.name)
         if user is not None:
             avatar = user.avatar or ""
             last_login_at = _iso(user.last_login_at)
+            stored_key = user.catalog_api_key or ""
+            catalog_key_set = bool(stored_key.strip())
+            catalog_key_hint_value = catalog_key_hint(stored_key)
         token = _request_token(request, x_api_key)
         if token:
             srow = await SessionRepository(session).get_by_hash(hash_key(token))
@@ -195,12 +201,18 @@ async def whoami(
         "avatar": avatar,
         "last_login_at": last_login_at,
         "expires_at": expires_at,
+        "catalog_key_set": catalog_key_set,
+        "catalog_key_hint": catalog_key_hint_value,
     }
 
 
 class AvatarIn(BaseModel):
     # Пресет-id ("aurora"/"brand"/"initials"/…) или data-URL картинки. Пусто = автоаватар.
     avatar: str = Field(default="", max_length=400_000)
+
+
+class CatalogKeyIn(BaseModel):
+    api_key: str = Field(default="", max_length=200)
 
 
 class PasswordChangeIn(BaseModel):
@@ -224,6 +236,28 @@ async def set_my_avatar(
     await repo.set_avatar(user.id, body.avatar)
     await session.commit()
     return {"avatar": body.avatar}
+
+
+@router.put("/auth/me/catalog-key")
+async def set_my_catalog_key(
+    body: CatalogKeyIn, session: DbSession, principal: Principal = Depends(require_auth)
+):
+    """Свой ключ каталога RuDub. В ответ уходит только пометка, что ключ задан, и короткий префикс."""
+    if principal.source != "session":
+        raise HTTPException(
+            status_code=400, detail="ключ каталога сохраняется только после входа по логину"
+        )
+    try:
+        cleaned = normalize_catalog_api_key(body.api_key)
+    except CatalogKeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    repo = UserRepository(session)
+    user = await repo.get_by_username(principal.name)
+    if user is None:
+        raise HTTPException(status_code=404, detail="пользователь не найден")
+    await repo.set_catalog_api_key(user.id, cleaned)
+    await session.commit()
+    return {"catalog_key_set": bool(cleaned), "catalog_key_hint": catalog_key_hint(cleaned)}
 
 
 @router.put("/auth/me/password")
