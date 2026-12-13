@@ -219,6 +219,13 @@ async def seed_task(
     named = await repo.find_by_display_names([folder_name, f"{folder_name}.torrent"])
     existing = matching_seeds(named, engine_id, folder_name)
     label = body.label.strip() or (existing[0].label if existing else "")
+    # Сначала каталог. Иначе движок анонсит новый хеш, трекер его ещё не знает,
+    # и после этого отказа libtorrent сам больше не спрашивает.
+    catalog = await publish_folder(
+        folder_name=folder_name,
+        torrent_bytes=payload,
+        client=await catalog_client_for_principal(session, principal),
+    )
     try:
         row = await place_created_seed(
             session,
@@ -234,12 +241,6 @@ async def seed_task(
         raise HTTPException(status_code=502, detail="engine unavailable") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    catalog = await publish_folder(
-        folder_name=folder_name,
-        torrent_bytes=payload,
-        client=await catalog_client_for_principal(session, principal),
-    )
     out = CreatorSeedOut.model_validate(row)
     return out.model_copy(
         update={

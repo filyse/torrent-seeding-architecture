@@ -95,6 +95,21 @@ def _verified(tr) -> bool:
     return bool(_get(tr, "verified", False))
 
 
+def announce_should_retry(message: str) -> bool:
+    """Отказ «хеша ещё нет» стоит повторить. Лимит частоты — нет: повтор его только продлит."""
+    text = (message or "").strip().lower()
+    if not text:
+        return False
+    if "too frequent" in text or "minimum interval" in text or "min interval" in text:
+        return False
+    return (
+        "failure" in text
+        or "unregistered" in text
+        or "invalid info_hash" in text
+        or "invalid infohash" in text
+    )
+
+
 def tracker_announce_message(tr, lt) -> str:
     """Строка колонки «Сообщение».
 

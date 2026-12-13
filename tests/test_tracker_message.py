@@ -1,6 +1,6 @@
 """Колонка «Сообщение» берёт текст трекера, а при пустом ответе — last_error."""
 
-from seeding_engine.tracker_status import tracker_announce_message
+from seeding_engine.tracker_status import announce_should_retry, tracker_announce_message
 
 UNREACHABLE = "skipping tracker announce (unreachable)"
 
@@ -39,6 +39,14 @@ def _endpoint(value: int, category: str = "libtorrent") -> dict:
             {"message": "", "last_error": {"value": value, "category": category}},
         ],
     }
+
+
+def test_unknown_hash_is_retried_rate_limit_is_not():
+    assert announce_should_retry("tracker sent a failure message")
+    assert announce_should_retry("unregistered torrent")
+    assert announce_should_retry("Invalid info_hash")
+    assert not announce_should_retry("")
+    assert not announce_should_retry("Announce too frequent. Please respect the minimum interval.")
 
 
 def test_tracker_text_wins_over_transport_error():

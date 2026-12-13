@@ -489,6 +489,69 @@ def test_creator_seed_registers_torrent(api_module):
             assert data["label"] == "auto"
 
 
+def test_creator_seed_publishes_catalog_before_engine(api_module, monkeypatch):
+    from seeding_api.catalog_publish import CatalogPublishResult
+    import seeding_api.routers.creator as creator_router
+
+    order: list[str] = []
+
+    async def publish_folder(**kwargs):
+        order.append("catalog")
+        return CatalogPublishResult("replaced", "Файл в каталоге заменён")
+
+    monkeypatch.setattr(creator_router, "publish_folder", publish_folder)
+    completed = {
+        "id": 0,
+        "source_path": "b1/Show",
+        "save_path": "/data/b1",
+        "status": "completed",
+        "progress": 100,
+        "message": "Готово",
+        "error": None,
+        "name": "Show",
+        "file_count": 3,
+        "created_at": 1.0,
+        "updated_at": 2.0,
+        "has_torrent": True,
+    }
+    torrent_bytes = b"d4:infod4:name4:testee"
+    with respx.mock(assert_all_called=False) as mock:
+        _wire_health(mock)
+        mock.get(f"{ENGINE}/internal/v1/creator/tasks/0").mock(
+            return_value=httpx.Response(200, json=completed)
+        )
+        mock.get(f"{ENGINE}/internal/v1/creator/tasks/0/torrent").mock(
+            return_value=httpx.Response(
+                200, content=torrent_bytes, headers={"content-type": "application/x-bittorrent"}
+            )
+        )
+
+        def on_register(request: httpx.Request) -> httpx.Response:
+            order.append("engine")
+            import json
+
+            body = json.loads(request.content)
+            return httpx.Response(
+                200,
+                json={
+                    "db_id": body["db_id"],
+                    "magnet_uri": None,
+                    "save_path": body["save_path"],
+                    "runtime_status": "active",
+                    "info_hash": None,
+                    "progress": None,
+                    "lt_state": None,
+                },
+            )
+
+        mock.post(f"{ENGINE}/internal/v1/torrents").mock(side_effect=on_register)
+        with TestClient(api_module.app) as client:
+            r = client.post("/api/v1/creator/tasks/default/0/seed", json={})
+            assert r.status_code == 201, r.text
+            assert r.json()["catalog_action"] == "replaced"
+    assert order == ["catalog", "engine"]
+
+
 def test_creator_seed_rejects_incomplete_task(api_module):
     queued = {
         "id": 5,

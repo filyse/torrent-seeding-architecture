@@ -31,7 +31,7 @@ from seeding_engine.fastresume_io import (
 from seeding_engine.disk_queue import DiskQueue
 from seeding_engine.hash_queue import HashQueue
 from seeding_engine.seed_count import fetch_scrape, swarm_cache_ttl
-from seeding_engine.tracker_status import tracker_announce_message
+from seeding_engine.tracker_status import announce_should_retry, tracker_announce_message
 from seeding_engine.storage_guard import assert_content_mounted, files_cover
 from seeding_engine.store import RuntimeHandle, RuntimeStore
 from seeding_engine.sysinfo import storage_kind
@@ -1180,6 +1180,9 @@ class LibtorrentTorrentRuntime(TorrentRuntime):
             self._handles[db_id] = h
             self._meta[db_id] = (magnet_uri, save_path)
         await self._persist_resume({db_id: h})
+        # Первый анонс часто уходит раньше, чем трекер узнал хеш. На отказ
+        # libtorrent сам больше не спрашивает до своего интервала.
+        asyncio.create_task(self._retry_rejected_announce(db_id))
         return await self._snapshot(db_id)
 
     async def _add_from_fastresume(
@@ -2621,6 +2624,29 @@ class LibtorrentTorrentRuntime(TorrentRuntime):
             return await asyncio.to_thread(_read)
         except Exception:  # noqa: BLE001
             return None
+
+    async def _announce_rejected(self, db_id: int) -> bool:
+        try:
+            rows = await self.list_trackers(db_id)
+        except Exception:  # noqa: BLE001
+            return False
+        return any(announce_should_retry(str(row.get("message") or "")) for row in rows)
+
+    async def _retry_rejected_announce(self, db_id: int) -> None:
+        """После проверки, если трекер ещё отвергает хеш, спросить ещё раз.
+
+        Ручной «переанонс» делает то же самое. После failure reason libtorrent
+        ждёт интервал трекера, и ошибка так и висит в карточке.
+        """
+        try:
+            await self._wait_hash_idle(db_id)
+            for delay in (5.0, 20.0):
+                await asyncio.sleep(delay)
+                if not await self._announce_rejected(db_id):
+                    return
+                await self.reannounce(db_id)
+        except Exception:  # noqa: BLE001
+            log.debug("retry announce db_id=%s skipped", db_id, exc_info=True)
 
     async def reannounce(self, db_id: int) -> bool:
         async with self._lock:
