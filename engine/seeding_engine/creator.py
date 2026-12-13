@@ -22,9 +22,6 @@ from enum import Enum
 log = logging.getLogger(__name__)
 
 PIECE_SIZE = 16 * 1024 * 1024  # 16 МБ, как в оригинальном torrent_api
-# Без анонсера клиент не знает трекер: вчерашние раздачи на CT400 так и остались
-# без сидов. Сайт файл не дописывает, адрес должен быть в .torrent с рождения.
-ANNOUNCE_URL = "https://rdbtr.rudub.space/announce.php"
 
 # Хеширование выносим в ОТДЕЛЬНЫЙ процесс (start method "spawn"), чтобы CPU/IO-bound
 # работа libtorrent не держала GIL и не блокировала событийный цикл движка. spawn
@@ -202,7 +199,13 @@ class _WorkerCancelled(Exception):
     """Отмена, поднимаемая внутри дочернего процесса хеширования."""
 
 
-def _hash_worker(abs_src: str, piece_size: int, progress_q, cancel_ev) -> None:
+def _hash_worker(
+    abs_src: str,
+    piece_size: int,
+    progress_q,
+    cancel_ev,
+    announce_url: str = "",
+) -> None:
     """Собрать .torrent целиком в ОТДЕЛЬНОМ процессе (spawn).
 
     Прогресс и результат отдаются через ``progress_q``:
@@ -228,7 +231,11 @@ def _hash_worker(abs_src: str, piece_size: int, progress_q, cancel_ev) -> None:
         ct = lt.create_torrent(fs, piece_size, flags=flags)
         ct.set_creator("RelaySeed")
         ct.set_comment("Created by RelaySeed")
-        ct.add_tracker(ANNOUNCE_URL)
+        # Пустая настройка — файл без трекера, как раньше. Адрес задают в CT400
+        # и присылают на движок; берётся в момент этой сборки, не при старте контейнера.
+        tracker = (announce_url or "").strip()
+        if tracker:
+            ct.add_tracker(tracker)
 
         num_pieces = ct.num_pieces() or 1
         last_report = [0.0]
@@ -339,11 +346,23 @@ class CreatorService:
         self._executor = ThreadPoolExecutor(max_workers=workers)
         # Автоочистка: задача (и её .torrent в памяти) живёт не дольше TTL.
         self._ttl = task_ttl if task_ttl is not None else _task_ttl()
+        self._announce_url = ""
         self._stop = threading.Event()
         self._reaper = threading.Thread(
             target=self._reap_loop, name="creator-reaper", daemon=True
         )
         self._reaper.start()
+
+    def announce_url(self) -> str:
+        with self._lock:
+            return self._announce_url
+
+    def set_announce(self, url: str) -> str:
+        """Адрес трекера для следующих .torrent. Пустая строка — не писать анонсер."""
+        cleaned = (url or "").strip()
+        with self._lock:
+            self._announce_url = cleaned
+        return cleaned
 
     def shutdown(self) -> None:
         self._stop.set()
@@ -538,7 +557,7 @@ class CreatorService:
         cancel_ev = _MP_CTX.Event()
         proc = _MP_CTX.Process(
             target=_hash_worker,
-            args=(abs_src, PIECE_SIZE, progress_q, cancel_ev),
+            args=(abs_src, PIECE_SIZE, progress_q, cancel_ev, self.announce_url()),
             daemon=True,
         )
         proc.start()

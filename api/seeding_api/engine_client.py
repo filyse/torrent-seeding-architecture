@@ -523,6 +523,16 @@ class EngineClient:
         r.raise_for_status()
         return r.json()
 
+    async def set_announce_url(self, announce_url: str) -> dict | None:
+        r = await self._client.post(
+            "/internal/v1/creator/announce",
+            json={"announce_url": announce_url},
+        )
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.json()
+
     async def set_unchoke_settings(
         self,
         unchoke_slots_limit: int | None,

@@ -228,6 +228,24 @@ async def create_torrent_task(
     return CreateTaskOut.model_validate(task.to_public())
 
 
+class AnnounceSettingsIn(BaseModel):
+    announce_url: str = ""
+
+
+@router.get("/creator/announce")
+async def get_creator_announce(svc: creator_mod.CreatorService = Depends(get_creator)):
+    return {"announce_url": svc.announce_url()}
+
+
+@router.post("/creator/announce")
+async def set_creator_announce(
+    body: AnnounceSettingsIn,
+    svc: creator_mod.CreatorService = Depends(get_creator),
+):
+    """Адрес для следующих .torrent. Пустая строка убирает анонсер. Контейнер не перезапускается."""
+    return {"announce_url": svc.set_announce(body.announce_url)}
+
+
 @router.get("/creator/tasks", response_model=list[CreateTaskOut])
 async def list_create_tasks(
     svc: creator_mod.CreatorService = Depends(get_creator),

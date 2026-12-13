@@ -3366,6 +3366,72 @@ type UnchokeSettingsOut = {
   errors?: number;
 };
 
+type AnnounceSettingsOut = { announce_url: string; applied?: number; errors?: number };
+
+function mountAnnounceSettingsPanel(): HTMLElement {
+  const panel = el("section", { className: "panel" });
+  panel.append(el("div", { className: "panel__head" }, ["Анонсер новых торрентов"]));
+  const body = el("div", { className: "panel__body" });
+  const hint = el("p", { className: "field__hint" }, [
+    "Пусто — в новый .torrent трекер не пишется. Адрес применяется к следующей сборке на движках, контейнер пересоздавать не нужно. Уже созданные файлы не меняются.",
+  ]);
+  const input = el("input", {
+    type: "url",
+    placeholder: "https://rdbtr.rudub.space/announce.php",
+    spellcheck: "false",
+  }) as HTMLInputElement;
+  input.style.width = "100%";
+  const saveBtn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Применить"]);
+  const clearBtn = el("button", { type: "button", className: "btn btn--sm" }, ["Очистить"]);
+  const result = el("p", { className: "field__hint" }, [""]);
+
+  const apply = async (announce_url: string) => {
+    saveBtn.disabled = true;
+    clearBtn.disabled = true;
+    result.textContent = "Применяю…";
+    try {
+      const saved = await fetchJson<AnnounceSettingsOut>("/settings/announce", {
+        method: "POST",
+        body: JSON.stringify({ announce_url }),
+      });
+      input.value = saved.announce_url;
+      result.textContent = saved.announce_url
+        ? `Применено на движках: ${saved.applied ?? 0}${saved.errors ? `, ошибок: ${saved.errors}` : ""}.`
+        : `Анонсер очищен. Движков: ${saved.applied ?? 0}${saved.errors ? `, ошибок: ${saved.errors}` : ""}.`;
+      showToast(saved.announce_url ? "Анонсер применён" : "Анонсер очищен");
+    } catch (e) {
+      result.textContent = e instanceof Error ? e.message : String(e);
+      showToast(result.textContent, true);
+    } finally {
+      saveBtn.disabled = false;
+      clearBtn.disabled = false;
+    }
+  };
+
+  saveBtn.addEventListener("click", () => {
+    void apply(input.value.trim());
+  });
+  clearBtn.addEventListener("click", () => {
+    void apply("");
+  });
+  void (async () => {
+    try {
+      const saved = await fetchJson<AnnounceSettingsOut>("/settings/announce");
+      input.value = saved.announce_url;
+    } catch {
+      /* ignore */
+    }
+  })();
+  body.append(
+    hint,
+    el("label", { className: "limits-form__field" }, ["Адрес трекера", input]),
+    el("div", { className: "btn-row" }, [saveBtn, clearBtn]),
+    result,
+  );
+  panel.append(body);
+  return panel;
+}
+
 function mountUnchokeSettingsPanel(): HTMLElement {
   const panel = el("section", { className: "panel" });
   panel.append(el("div", { className: "panel__head" }, ["Раздача сразу многим"]));
@@ -11506,6 +11572,7 @@ function mountSettingsShell(root: HTMLElement): void {
           mountEngineLimitsPanel(),
           mountQuotasPanel(),
           mountNetSettingsPanel(),
+          mountAnnounceSettingsPanel(),
           mountUnchokeSettingsPanel(),
         );
         if (isAdmin()) out.push(mountUploadLimitsPanel(), mountWorkQueuesPanel());

@@ -15,6 +15,7 @@ from seeding_api.schemas import (
     EngineRegisterIn,
     EngineRegistryItem,
 )
+from seeding_api.announce_policy import load_announce_url
 from seeding_api.unchoke_policy import load_unchoke_policy
 from seeding_api.work_limits import load_work_limits
 
@@ -335,6 +336,11 @@ async def register_engine(
         await pool.client_for(row.id).set_net_settings(
             policy["dht"], policy["pex"], policy["lsd"]
         )
+    except (KeyError, httpx.HTTPError):
+        pass
+    try:
+        announce_url = await load_announce_url(session)
+        await pool.client_for(row.id).set_announce_url(announce_url)
     except (KeyError, httpx.HTTPError):
         pass
     try:

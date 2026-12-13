@@ -1,10 +1,13 @@
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from seeding_api.announce_policy import AnnounceUrlError, load_announce_url, save_announce_url
 from seeding_api.auth import Principal, require_admin
 from seeding_api.deps import DbSession, EnginePoolDep
 from seeding_api.net_policy import load_net_policy, save_net_policy
 from seeding_api.schemas import (
+    AnnounceSettingsIn,
+    AnnounceSettingsOut,
     NetSettingsIn,
     NetSettingsOut,
     UnchokeSettingsIn,
@@ -54,6 +57,37 @@ async def set_net_settings(body: NetSettingsIn, session: DbSession, pool: Engine
             errors += 1
 
     return NetSettingsOut(**saved, applied=applied, errors=errors)
+
+
+@router.get("/settings/announce", response_model=AnnounceSettingsOut)
+async def get_announce_settings(session: DbSession):
+    return AnnounceSettingsOut(announce_url=await load_announce_url(session))
+
+
+@router.post("/settings/announce", response_model=AnnounceSettingsOut)
+async def set_announce_settings(body: AnnounceSettingsIn, session: DbSession, pool: EnginePoolDep):
+    """Анонсер для следующих .torrent. Пустая строка — не писать трекер.
+
+    Значение сразу уходит на движки. Уже собранные файлы не меняются.
+    """
+    current = await load_announce_url(session)
+    try:
+        saved = current if body.announce_url is None else await save_announce_url(
+            session, body.announce_url
+        )
+    except AnnounceUrlError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
+
+    applied = 0
+    errors = 0
+    for spec in pool.specs:
+        try:
+            await pool.client_for(spec.id).set_announce_url(saved)
+            applied += 1
+        except (KeyError, httpx.HTTPError):
+            errors += 1
+    return AnnounceSettingsOut(announce_url=saved, applied=applied, errors=errors)
 
 
 @router.get("/settings/unchoke", response_model=UnchokeSettingsOut)

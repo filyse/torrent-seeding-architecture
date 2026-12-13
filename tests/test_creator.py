@@ -177,6 +177,21 @@ def test_engine_create_without_libtorrent_returns_501(engine_app, monkeypatch):
         assert r.status_code == 501
 
 
+def test_creator_announce_defaults_empty():
+    from seeding_engine.creator import CreatorService
+
+    svc = CreatorService()
+    try:
+        assert svc.announce_url() == ""
+        assert svc.set_announce("  https://rdbtr.rudub.space/announce.php ") == (
+            "https://rdbtr.rudub.space/announce.php"
+        )
+        assert svc.announce_url() == "https://rdbtr.rudub.space/announce.php"
+        assert svc.set_announce("") == ""
+    finally:
+        svc.shutdown()
+
+
 def test_creator_service_builds_v1_torrent(monkeypatch, tmp_path):
     lt = pytest.importorskip("libtorrent")
     import time
@@ -189,6 +204,7 @@ def test_creator_service_builds_v1_torrent(monkeypatch, tmp_path):
 
     svc = CreatorService()
     try:
+        svc.set_announce("https://rdbtr.rudub.space/announce.php")
         task = svc.create("b1/file.bin", skip_episode_check=True)
         deadline = time.time() + 30
         while time.time() < deadline:

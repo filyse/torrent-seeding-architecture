@@ -257,6 +257,16 @@ class NetSettingsOut(BaseModel):
     errors: int | None = None
 
 
+class AnnounceSettingsIn(BaseModel):
+    announce_url: str | None = None
+
+
+class AnnounceSettingsOut(BaseModel):
+    announce_url: str
+    applied: int | None = None
+    errors: int | None = None
+
+
 class UnchokeSettingsIn(BaseModel):
     unchoke_slots_limit: int | None = Field(default=None, ge=-1, le=256)
     seed_choking_algorithm: str | None = None
