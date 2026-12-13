@@ -6842,47 +6842,44 @@ body:has(.login-overlay) {
   flex-wrap: nowrap;
 }
 
+.cabinet-pref:has(.cabinet-key) {
+  align-items: start;
+}
+
+.cabinet-pref:has(.cabinet-key) .cabinet-pref__label {
+  display: flex;
+  align-items: center;
+  height: 1.75rem;
+}
+
 .cabinet-pref__control:has(.cabinet-key) {
-  justify-content: stretch;
   overflow: visible;
 }
 
 .cabinet-key {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
-  width: 100%;
-  min-width: 0;
+  gap: 0.35rem;
+  width: 12rem;
+  max-width: 100%;
 }
 
 .cabinet-key__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   width: 100%;
-  min-width: 0;
 }
 
 .cabinet-key__row input {
-  flex: 1 1 auto;
+  flex: 1 1 100%;
   min-width: 0;
-  width: auto;
-  padding: 0.38rem 0.65rem;
-  font: inherit;
-  line-height: 1.2;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.cabinet-key__row input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  width: 100%;
 }
 
 .cabinet-key__row .btn {
-  flex: 0 0 auto;
+  flex: 1 1 0;
 }
 
 .cabinet-key__status {
@@ -6890,7 +6887,6 @@ body:has(.login-overlay) {
   font-size: 0.75rem;
   line-height: 1.35;
   color: var(--muted);
-  text-align: right;
 }
 
 .cabinet-seg .view-switch__btn {
@@ -6912,12 +6908,9 @@ body:has(.login-overlay) {
   }
 
   .cabinet-pref__control .select,
-  .cabinet-pref__control .label-combo {
+  .cabinet-pref__control .label-combo,
+  .cabinet-key {
     width: 100%;
-  }
-
-  .cabinet-key__status {
-    text-align: left;
   }
 }
 
