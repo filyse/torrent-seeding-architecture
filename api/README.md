@@ -6,6 +6,23 @@
 
 - `POST /api/v1/torrents` — по `magnet_uri`
 - `POST /api/v1/torrents/upload` — multipart upload `.torrent` файла (`torrent_file`, `save_path`, `display_name?`)
+- `POST /api/v1/torrents/url` — по URL на `.torrent`
+- `POST /api/v1/torrents/upload-batch` — несколько `.torrent` за один запрос
+
+## Защита от дублей
+
+При добавлении (`POST /api/v1/torrents`, `/upload`, `/url`, `/upload-batch`) API сразу считает `info_hash` (из `.torrent` или magnet, hex и base32) и проверяет его по каталогу в БД и по живым движкам (`seeding_api/dup_guard.py`; недоступный движок ждём не дольше 4 секунд). Если торрент уже есть, ответ **409**, строка в БД не создаётся:
+
+```json
+{
+  "error": {
+    "code": 409,
+    "message": "Торрент уже добавлен на движке a1"
+  }
+}
+```
+
+Одновременный повтор (двойной клик) ловит уникальный ключ `info_hash` и тоже даёт 409. В пакетной загрузке дубли, в том числе одинаковые файлы внутри одного запроса, пропускаются (`duplicate: true`, `engine_id`), остальные добавляются; если дубли все файлы пакета — 409 со списком. Magnet только с v2-хешем или нечитаемый `.torrent` проверку пропускают.
 
 ## Разработка
 

@@ -155,6 +155,16 @@ API выбирает движок по совпадению `save_path` с `stor
 `web → POST /api/v1/torrents | /upload | /url` → API пишет строку в БД (status, save_path,
 engine_id, label) → `EnginePool` → `engine.add_torrent()` → libtorrent добавляет торрент
 (`auto_managed=False`, ручное управление) → сохраняется `.torrent` и fastresume.
+Перед записью в БД API сразу считает `info_hash` (из `.torrent` или magnet, hex и base32)
+и проверяет его по каталогу в БД и по живым движкам (`api/seeding_api/dup_guard.py`,
+недоступный движок ждём не дольше 4 с). Если такой торрент уже есть, ответ **409**
+«Торрент уже добавлен на движке …», строка в БД не создаётся и на движок ничего не уходит;
+одновременный повтор (двойной клик) ловит уникальный ключ `info_hash`, тоже 409.
+Найденный хеш сразу пишется в БД. В `POST /torrents/upload-batch` дубли (и одинаковые
+файлы внутри одного запроса) пропускаются с пометкой `duplicate` и `engine_id`, остальные
+добавляются; если дубли все файлы пакета — 409 со списком. Magnet только с v2-хешем
+или нечитаемый `.torrent` проверку пропускают. «Обновить торрент» и создание раздачи
+этой проверкой не затрагиваются.
 
 **Пауза / старт:** API → движок `pause()/resume()` (снимает `auto_managed`, чтобы пауза
 «прилипала») → БД-статус приводится к факту через `sync-runtime`.
@@ -229,6 +239,7 @@ API-restore (ниже) остаётся как восстановление по
 | POST | `/torrents` | добавить по magnet |
 | POST | `/torrents/upload` | добавить `.torrent`-файлом (multipart) |
 | POST | `/torrents/url` | добавить по URL на `.torrent` |
+| POST | `/torrents/upload-batch` | добавить несколько `.torrent` за раз; дубли пропускаются (`duplicate`, `engine_id`) |
 | GET | `/torrents/{id}` | детали + runtime |
 | PATCH | `/torrents/{id}` | изменить (метка и пр.) |
 | DELETE | `/torrents/{id}` | удалить (опц. с файлами) |
@@ -250,6 +261,8 @@ API-restore (ниже) остаётся как восстановление по
 | GET/POST | `/settings/upload` | параллель заливки (только admin) |
 | GET/POST/DELETE | `/creator/*` | создание `.torrent` из папки на диске движка; см. [`docs/CREATOR.md`](docs/CREATOR.md) |
 | POST | `/creator/events/deleted` | движок сообщает о TTL (`X-Register-Key`); API публикует Kafka |
+
+Добавление (`POST /torrents`, `/torrents/upload`, `/torrents/url`, `/torrents/upload-batch`): `info_hash` считается сразу и проверяется по БД и живым движкам; если торрент уже есть — **409** «Торрент уже добавлен на движке …».
 
 Внутренний API движка (`:8081`, не публичный) зеркалит торрент-операции на уровне `db_id`
 плюс `/health`, `/session/stats`, `/session/limits`, `/session/net-settings`,

@@ -1990,8 +1990,8 @@ input.file-input::file-selector-button:hover {
 .toast {
   position: fixed;
   bottom: 1rem;
-  left: 50%;
-  transform: translateX(-50%);
+  right: 1rem;
+  left: auto;
   max-width: min(42rem, calc(100vw - 2rem));
   padding: 0.7rem 1.1rem;
   font-size: 0.875rem;
@@ -2000,7 +2000,8 @@ input.file-input::file-selector-button:hover {
   background: #27272a;
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-  z-index: 900;
+  /* Выше модальных окон и их затемнения (1000) и выпадающих списков (4000). */
+  z-index: 5000;
   animation: toast-in 0.2s ease;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -2020,6 +2021,8 @@ input.file-input::file-selector-button:hover {
 .toast__body {
   font-size: 0.8rem;
   opacity: 0.92;
+  /* Каждый файл пачки — с новой строки. */
+  white-space: pre-line;
   overflow-wrap: anywhere;
   word-break: break-all;
 }
@@ -2027,7 +2030,7 @@ input.file-input::file-selector-button:hover {
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(0.5rem);
+    transform: translateY(0.5rem);
   }
 }
 
