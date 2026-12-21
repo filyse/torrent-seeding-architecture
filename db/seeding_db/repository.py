@@ -116,6 +116,16 @@ class TorrentRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_by_info_hash_ci(self, info_hash: str) -> TorrentRecord | None:
+        """То же, без учёта регистра (на случай старых записей в верхнем регистре)."""
+        key = (info_hash or "").strip().lower()
+        if not key:
+            return None
+        result = await self._session.execute(
+            select(TorrentRecord).where(func.lower(TorrentRecord.info_hash) == key).limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def list_all(self) -> list[TorrentRecord]:
         result = await self._session.execute(select(TorrentRecord).order_by(TorrentRecord.id))
         return list(result.scalars())

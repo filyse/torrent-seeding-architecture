@@ -318,12 +318,15 @@ class BatchUploadItem(BaseModel):
     id: int | None = None
     display_name: str | None = None
     error: str | None = None
+    duplicate: bool = False
+    engine_id: str | None = None
 
 
 class BatchUploadResult(BaseModel):
     total: int
     ok: int
     failed: int
+    duplicates: int = 0
     items: list[BatchUploadItem]
 
 

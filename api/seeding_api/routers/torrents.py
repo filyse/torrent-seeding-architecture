@@ -12,6 +12,8 @@ from seeding_db.repository import MigrationRepository, TorrentRepository
 
 from seeding_api import engine_health
 from seeding_api.deps import DbSession, EnginePoolDep
+from seeding_api import dup_guard
+from sqlalchemy.exc import IntegrityError
 from seeding_api.migrate import cancel_migration, launch_migration
 from seeding_api.runtime_sync import apply_uploaded_carry, merge_runtime_into_row, runtime_from_snapshot
 from seeding_api.seed_place import place_created_seed
@@ -99,6 +101,25 @@ def _resolve_target(pool, engine_id: str | None, save_path: str | None) -> tuple
             detail=f"save_path '{norm}' does not belong to any engine (prefixes: {prefixes}); pass engine_id",
         )
     return matched, norm
+
+
+async def _reject_if_duplicate(session, pool, info_hash: str | None, engine_id: str | None) -> None:
+    """409 с понятным текстом, если торрент с этим info_hash уже есть в каталоге или на движке."""
+    hit = await dup_guard.find_duplicate(session, pool, info_hash, prefer_engine=engine_id)
+    if hit is not None:
+        raise HTTPException(status_code=409, detail=hit.message())
+
+
+async def _duplicate_after_integrity_error(session, pool, info_hash: str | None) -> HTTPException:
+    """Гонка двух одинаковых добавлений: уникальный ключ info_hash не дал вставить вторую строку."""
+    await session.rollback()
+    engine = None
+    ih = dup_guard.normalize_info_hash(info_hash)
+    if ih:
+        row = await TorrentRepository(session).get_by_info_hash_ci(ih)
+        if row is not None:
+            engine = row.engine_id
+    return HTTPException(status_code=409, detail=dup_guard.duplicate_message(engine))
 
 
 @router.get("", response_model=TorrentPageOut)
@@ -211,14 +232,20 @@ async def create_torrent(body: TorrentCreate, session: DbSession, pool: EnginePo
     if not body.magnet_uri.startswith("magnet:"):
         raise HTTPException(status_code=422, detail="magnet_uri must start with magnet:")
     engine_id, sp = _resolve_target(pool, body.engine_id, body.save_path)
+    info_hash = dup_guard.info_hash_from_magnet(body.magnet_uri)
+    await _reject_if_duplicate(session, pool, info_hash, engine_id)
     repo = TorrentRepository(session)
-    row = await repo.create(
-        display_name=body.display_name,
-        save_path=sp,
-        magnet_uri=body.magnet_uri,
-        engine_id=engine_id,
-        label=body.label.strip(),
-    )
+    try:
+        row = await repo.create(
+            display_name=body.display_name,
+            save_path=sp,
+            magnet_uri=body.magnet_uri,
+            engine_id=engine_id,
+            label=body.label.strip(),
+            info_hash=info_hash,
+        )
+    except IntegrityError:
+        raise await _duplicate_after_integrity_error(session, pool, info_hash) from None
     await session.flush()
     await session.refresh(row)
     try:
@@ -249,14 +276,20 @@ async def upload_torrent_file(
         raise HTTPException(status_code=422, detail="torrent file is empty")
 
     engine_id, sp = _resolve_target(pool, engine_id, save_path)
+    info_hash = dup_guard.info_hash_from_torrent_bytes(payload)
+    await _reject_if_duplicate(session, pool, info_hash, engine_id)
     repo = TorrentRepository(session)
-    row = await repo.create(
-        display_name=display_name.strip() or filename,
-        save_path=sp,
-        magnet_uri=None,
-        engine_id=engine_id,
-        label=label.strip(),
-    )
+    try:
+        row = await repo.create(
+            display_name=display_name.strip() or filename,
+            save_path=sp,
+            magnet_uri=None,
+            engine_id=engine_id,
+            label=label.strip(),
+            info_hash=info_hash,
+        )
+    except IntegrityError:
+        raise await _duplicate_after_integrity_error(session, pool, info_hash) from None
     await session.flush()
     await session.refresh(row)
     try:
@@ -292,6 +325,8 @@ async def upload_torrent_files(
 
     items: list[BatchUploadItem] = []
     ok = 0
+    duplicates = 0
+    seen_hashes: dict[str, str] = {}
     for uf in torrent_files:
         filename = (uf.filename or "").strip()
         try:
@@ -302,14 +337,56 @@ async def upload_torrent_files(
                 raise ValueError("torrent file is empty")
 
             display_name = filename[: -len(".torrent")] or filename
-            row = await repo.create(
-                display_name=display_name,
-                save_path=sp,
-                magnet_uri=None,
-                engine_id=engine_id,
-                label=label.strip(),
-            )
-            await session.flush()
+            info_hash = dup_guard.info_hash_from_torrent_bytes(payload)
+            if info_hash and info_hash in seen_hashes:
+                duplicates += 1
+                items.append(
+                    BatchUploadItem(
+                        filename=filename,
+                        ok=False,
+                        duplicate=True,
+                        error=f"Такой же торрент уже есть в этой загрузке ({seen_hashes[info_hash]})",
+                    )
+                )
+                continue
+            hit = await dup_guard.find_duplicate(session, pool, info_hash, prefer_engine=engine_id)
+            if hit is not None:
+                duplicates += 1
+                if info_hash:
+                    seen_hashes.setdefault(info_hash, filename)
+                items.append(
+                    BatchUploadItem(
+                        filename=filename,
+                        ok=False,
+                        duplicate=True,
+                        engine_id=hit.engine_id,
+                        error=hit.message(),
+                    )
+                )
+                continue
+            try:
+                async with session.begin_nested():
+                    row = await repo.create(
+                        display_name=display_name,
+                        save_path=sp,
+                        magnet_uri=None,
+                        engine_id=engine_id,
+                        label=label.strip(),
+                        info_hash=info_hash,
+                    )
+            except IntegrityError:
+                duplicates += 1
+                owner = await repo.get_by_info_hash_ci(info_hash) if info_hash else None
+                items.append(
+                    BatchUploadItem(
+                        filename=filename,
+                        ok=False,
+                        duplicate=True,
+                        engine_id=owner.engine_id if owner is not None else None,
+                        error=dup_guard.duplicate_message(owner.engine_id if owner is not None else None),
+                    )
+                )
+                continue
             await session.refresh(row)
             try:
                 await client.register_torrent_file(row.id, payload, row.save_path)
@@ -318,6 +395,8 @@ async def upload_torrent_files(
                 await repo.delete(row.id)
                 raise
             await repo.update_status(row.id, TorrentStatus.downloading.value)
+            if info_hash:
+                seen_hashes[info_hash] = filename
             items.append(
                 BatchUploadItem(filename=filename, ok=True, id=row.id, display_name=display_name)
             )
@@ -326,7 +405,15 @@ async def upload_torrent_files(
             detail = str(exc).strip() or exc.__class__.__name__
             items.append(BatchUploadItem(filename=filename or "(без имени)", ok=False, error=detail))
 
-    return BatchUploadResult(total=len(torrent_files), ok=ok, failed=len(torrent_files) - ok, items=items)
+    failed = len(torrent_files) - ok
+    if ok == 0 and duplicates > 0 and duplicates == failed:
+        # Все файлы пакета — дубли: отвечаем 409, чтобы интерфейс показал предупреждение.
+        lines = [f"{i.filename}: {i.error}" for i in items if not i.ok]
+        detail = lines[0].split(": ", 1)[1] if len(lines) == 1 else "Все торренты уже добавлены\n" + "\n".join(lines)
+        raise HTTPException(status_code=409, detail=detail)
+    return BatchUploadResult(
+        total=len(torrent_files), ok=ok, failed=failed, duplicates=duplicates, items=items
+    )
 
 
 def _norm_torrent_name(name: str) -> str:
@@ -439,14 +526,20 @@ async def create_torrent_from_url(body: TorrentUrlCreate, session: DbSession, po
         if name.lower().endswith(".torrent"):
             name = name[: -len(".torrent")]
 
+    info_hash = dup_guard.info_hash_from_torrent_bytes(payload)
+    await _reject_if_duplicate(session, pool, info_hash, engine_id)
     repo = TorrentRepository(session)
-    row = await repo.create(
-        display_name=name,
-        save_path=sp,
-        magnet_uri=None,
-        engine_id=engine_id,
-        label=body.label.strip(),
-    )
+    try:
+        row = await repo.create(
+            display_name=name,
+            save_path=sp,
+            magnet_uri=None,
+            engine_id=engine_id,
+            label=body.label.strip(),
+            info_hash=info_hash,
+        )
+    except IntegrityError:
+        raise await _duplicate_after_integrity_error(session, pool, info_hash) from None
     await session.flush()
     await session.refresh(row)
     try:

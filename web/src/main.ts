@@ -152,6 +152,8 @@ type BatchUploadItem = {
   id?: number | null;
   display_name?: string | null;
   error?: string | null;
+  duplicate?: boolean;
+  engine_id?: string | null;
 };
 
 type BatchUploadResult = {
@@ -5840,8 +5842,20 @@ function mountAddPanel(
       if (result.failed === 0) {
         showToast(`Добавлено торрентов: ${result.ok}`);
       } else {
-        const failed = result.items.filter((i) => !i.ok).map((i) => i.filename).join(", ");
-        showToast(`Добавлено ${result.ok}, ошибок ${result.failed}: ${failed}`, true);
+        const bad = result.items.filter((i) => !i.ok);
+        const dups = bad.filter((i) => i.duplicate);
+        if (dups.length === bad.length) {
+          // Все пропущенные — дубли: показываем, на каком движке они уже есть.
+          const lines = dups.map((i) => `${i.filename}: ${i.error ?? "уже добавлен"}`);
+          const head =
+            result.ok > 0
+              ? `Добавлено ${result.ok}, уже были добавлены: ${dups.length}`
+              : `Уже добавлены: ${dups.length}`;
+          showToast(`${head}\n${lines.join("\n")}`, true);
+        } else {
+          const lines = bad.map((i) => `${i.filename}: ${i.error ?? "ошибка"}`);
+          showToast(`Добавлено ${result.ok}, не добавлено ${result.failed}\n${lines.join("\n")}`, true);
+        }
       }
       if (result.ok > 0) onAdded();
     } catch (e) {
