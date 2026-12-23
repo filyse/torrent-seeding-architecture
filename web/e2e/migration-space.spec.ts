@@ -30,31 +30,31 @@ test("migration menu follows free space and keeps only available targets", async
   await page.goto("/");
   await page.locator('#torrent-list-host input[type="checkbox"]').last().check();
   const select = page.locator(".bulk-bar__migrate");
-  await expect(select).toContainText("2300.0 GB");
+  await expect(select).toContainText("2.246 TB");
   free = 2299;
   await select.click();
   const option = page.locator(".cselect-panel .cselect-option").filter({ hasText: "a1" });
-  await expect(option).toContainText("2299.0 GB");
+  await expect(option).toContainText("2.245 TB");
   const push = (stats: object) => ws.send(JSON.stringify({
     channel: "stats", data: { stats: { by_engine: { a1: stats } } },
   }));
   push({ disk_free: 2298 * gb });
-  await expect(option).toContainText("2298.0 GB");
+  await expect(option).toContainText("2.244 TB");
   await option.click();
   await expect(select).toHaveValue("a1");
   push({ disk_free: 2297 * gb });
-  await expect(select).toContainText("2297.0 GB");
+  await expect(select).toContainText("2.243 TB");
   await expect(select).toHaveValue("a1");
   delayNext = true;
   await select.press("Enter");
   await expect.poll(() => Boolean(release)).toBe(true);
   push({ disk_free: 2296 * gb });
-  await expect(option).toContainText("2296.0 GB");
+  await expect(option).toContainText("2.242 TB");
   const delayed = page.waitForResponse("**/api/v1/engines");
   release!();
   await (await delayed).finished();
   await page.keyboard.press("Escape");
-  await expect(select).toContainText("2296.0 GB");
+  await expect(select).toContainText("2.242 TB");
   push({ stale: true, disk_free: 2297 * gb });
   await expect(select).toHaveValue("");
   await expect(select.locator("option").last()).toBeDisabled();

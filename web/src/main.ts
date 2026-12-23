@@ -4684,7 +4684,7 @@ function bindMigrationTargets(select: HTMLSelectElement, btn: HTMLButtonElement,
     for (const e of targets) {
       // При округлении до десятых ТБ разница в десятки ГБ не видна.
       const size = e.disk_free != null && e.disk_free >= 1024 ** 4
-        ? (e.disk_free / 1024 ** 3).toFixed(1) + " GB"
+        ? (e.disk_free / 1024 ** 4).toFixed(3) + " TB"
         : fmtBytes(e.disk_free);
       const free = e.disk_free == null || e.stale ? "место неизв." : "своб. " + size;
       const status = e.online === false ? " — офлайн" : e.stale ? " — устарело" : "";
