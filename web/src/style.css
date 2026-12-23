@@ -8139,14 +8139,12 @@ body[data-view="cabinet"] #app .cabinet-key input[type="password"] {
 /* Maintenance */
 .ops { padding: 22px; container-type: inline-size; background: linear-gradient(120deg, color-mix(in srgb,var(--accent) 4%,var(--surface)),var(--surface)); }
 .ops-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-.ops input[type=search] { min-height:44px; width:100%; box-sizing:border-box; padding:13px 16px; margin:16px 0; border:1px solid color-mix(in srgb,var(--accent) 30%,var(--border)); background:var(--surface); color:var(--text); border-radius:12px; font:inherit; }
-.ops-grid { display:grid; grid-template-columns: 1.45fr minmax(350px,1fr); gap:32px; }
+.ops-grid { margin-top:12px; display:grid; grid-template-columns: 1.45fr minmax(350px,1fr); gap:32px; }
 .ops-side { padding-left:26px; border-left:1px solid var(--border); }
 .ops-side section + section { margin-top:12px; }
 .ops-label { color:var(--muted); text-transform:uppercase; letter-spacing:1.2px; font-size:11px; font-weight:600; min-height:30px; }
 .ops-jobs .ops-label { padding-top:7px; }
 .ops button,.ops-timeline button { cursor:pointer; color:inherit; background:transparent; border:none; font:inherit; font-size:14px; }
-.ops [hidden] { display:none; }
 .ops-job { width:100%; display:flex; gap:14px; align-items:center; padding:13px 0; text-align:left; }
 .ops-job + .ops-job { border-top:1px solid var(--border); }
 .ops-job span:first-child { flex:none; width:38px; line-height:38px; text-align:center; border-radius:11px; font-size:22px; color:var(--accent); background:color-mix(in srgb,var(--accent) 9%,transparent); }

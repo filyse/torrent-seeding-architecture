@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 if (process.env.TEST_CHROMIUM) test.use({ launchOptions: { executablePath: process.env.TEST_CHROMIUM } });
 
-test("maintenance groups, search, dialogs and backup selection", async ({ page }) => {
+test("maintenance groups, dialogs and backup selection", async ({ page }) => {
   test.skip(!process.env.PLAYWRIGHT_BASE_URL);
   const writes: string[] = [];
   const items = Array.from({ length: 16 }, (_, i) => ({
@@ -46,8 +46,8 @@ test("maintenance groups, search, dialogs and backup selection", async ({ page }
   expect(await strip.evaluate(node => node.dispatchEvent(
     new WheelEvent("wheel", { deltaY: 120, cancelable: true })
   ))).toBe(true);
-  await page.locator(".ops input").fill("B3");
-  await expect(page.locator(".ops-group:visible button:visible")).toHaveCount(1);
+  await expect(page.locator(".ops input[type=search]")).toHaveCount(0);
+  await expect(page.locator(".ops-group:visible button:visible")).toHaveCount(10);
   await page.locator(".ops-group .is-down").click();
   await expect(page.locator("dialog")).toContainText("Дорегистрировать");
   const popup = page.locator("dialog[open]");
@@ -60,7 +60,6 @@ test("maintenance groups, search, dialogs and backup selection", async ({ page }
   await expect(popup).toHaveCount(1);
   await outside();
   await expect(popup).toHaveCount(0);
-  await page.locator(".ops input").fill("");
   await page.locator(".ops-job").filter({hasText:"Перезапустить"}).click();
   await page.locator("dialog").getByText("Redis").click();
 
