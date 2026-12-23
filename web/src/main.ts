@@ -3428,7 +3428,9 @@ function mountLimitSections(batch: HTMLElement): HTMLElement {
       "Выберите движки или общий лимит WAN. В таблице указаны постоянные лимиты в КБ/с.",
     ]), batch]],
     ["Квоты по меткам", [mountQuotasPanel()]],
-    ["Сеть и соединения", [mountNetSettingsPanel(), mountAnnounceSettingsPanel(), mountUnchokeSettingsPanel(), mountPrivateMaintenancePanel()]],
+    ["Сеть и соединения", [el("div", { className: "panel network-settings" }, [
+      mountNetSettingsPanel(), mountAnnounceSettingsPanel(), mountUnchokeSettingsPanel(), mountPrivateMaintenancePanel(),
+    ])]],
   ];
   if (isAdmin()) sections.push(["Загрузка и очереди", [mountUploadLimitsPanel(), mountWorkQueuesPanel()]]);
   const panes = sections.map(([title, panels]) => {
@@ -3464,72 +3466,67 @@ const GIB = 1024 * 1024 * 1024;
 
 type NetSettingsOut = { dht: boolean; pex: boolean; lsd: boolean; applied?: number; errors?: number };
 
-function mountNetSettingsPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Поиск пиров (глобально)"]));
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Глобально включает/выключает источники пиров на всех движках. DHT и LSD — настройки сессии libtorrent; PEX управляется по каждой раздаче. Приватные раздачи остаются без DHT/PEX/LSD независимо от этих переключателей.",
+function networkRow(title: string, hint: string, controls: HTMLElement, actions: HTMLElement[], result: HTMLElement) {
+  result.setAttribute("role", "status");
+  return el("section", { className: "network-row" }, [
+    el("div", {}, [el("strong", {}, [title]), el("p", { className: "field__hint" }, [hint])]),
+    controls,
+    el("div", { className: "btn-row" }, actions),
+    result,
   ]);
+}
 
-  const mkToggle = (key: "dht" | "pex" | "lsd", label: string, desc: string) => {
-    const input = el("input", { type: "checkbox" }) as HTMLInputElement;
+function mountNetSettingsPanel(): HTMLElement {
+  const result = el("p", { className: "field__hint" }, ["Загрузка…"]);
+  const keys = ["dht", "pex", "lsd"] as const;
+  const descriptions = ["Глобальный поиск", "Обмен пирами", "Локальная сеть"];
+  let saved: NetSettingsOut;
+  const toggles = keys.map((key, i) => {
+    const input = el("input", { type: "checkbox", role: "switch" }) as HTMLInputElement;
+    input.disabled = true;
     input.dataset.key = key;
-    const row = el("label", { className: "net-toggle" }, [
-      input,
-      el("span", { className: "net-toggle__text" }, [
-        el("span", { className: "net-toggle__title" }, [label]),
-        el("span", { className: "net-toggle__desc" }, [desc]),
-      ]),
-    ]);
-    return { row, input };
-  };
-
-  const dht = mkToggle("dht", "DHT", "Распределённый поиск пиров (глобальная сеть).");
-  const pex = mkToggle("pex", "PEX", "Обмен списками пиров между подключёнными.");
-  const lsd = mkToggle("lsd", "LSD", "Поиск пиров в локальной сети (multicast).");
-  const toggles = el("div", { className: "net-toggles" }, [dht.row, pex.row, lsd.row]);
-
-  const saveBtn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Применить"]);
-  const result = el("p", { className: "field__hint" }, [""]);
-
-  const setAll = (s: NetSettingsOut) => {
-    dht.input.checked = s.dht;
-    pex.input.checked = s.pex;
-    lsd.input.checked = s.lsd;
-  };
-
-  const load = async () => {
-    try {
-      setAll(await fetchJson<NetSettingsOut>("/settings/net"));
-    } catch {
-      /* ignore */
-    }
-  };
-
-  saveBtn.addEventListener("click", async () => {
-    saveBtn.disabled = true;
-    result.textContent = "Применяю…";
-    try {
-      const s = await fetchJson<NetSettingsOut>("/settings/net", {
-        method: "POST",
-        body: JSON.stringify({ dht: dht.input.checked, pex: pex.input.checked, lsd: lsd.input.checked }),
-      });
-      setAll(s);
-      result.textContent = `Применено на движках: ${s.applied ?? 0}${s.errors ? `, ошибок: ${s.errors}` : ""}.`;
-      showToast("Настройки поиска пиров применены");
-    } catch (e) {
-      result.textContent = e instanceof Error ? e.message : String(e);
-      showToast(result.textContent, true);
-    } finally {
-      saveBtn.disabled = false;
-    }
+    input.addEventListener("change", () => void apply(key, input.checked));
+    const row = el("label", { className: "net-toggle", title: descriptions[i] }, [key.toUpperCase(), input]);
+    return { key, input, row };
   });
 
-  body.append(hint, toggles, el("div", { className: "btn-row" }, [saveBtn]), result);
-  panel.append(body);
-  void load();
-  return panel;
+  function render(state: NetSettingsOut) {
+    saved = state;
+    for (const { key, input } of toggles) {
+      input.checked = state[key];
+      input.disabled = false;
+    }
+  }
+
+  async function apply(key: typeof keys[number], enabled: boolean) {
+    for (const { input } of toggles) input.disabled = true;
+    result.textContent = "Применяю…";
+    try {
+      const values = { [key]: enabled };
+      const state = await fetchJson<NetSettingsOut>("/settings/net", {
+        method: "POST", body: JSON.stringify(values),
+      });
+      render(state);
+      result.textContent = state.errors
+        ? `Применено на движках: ${state.applied ?? 0}, ошибок: ${state.errors}.`
+        : "";
+      showToast(result.textContent || "Настройки поиска пиров применены", !!state.errors);
+    } catch (e) {
+      render(saved);
+      result.textContent = e instanceof Error ? e.message : String(e);
+      showToast(result.textContent, true);
+    }
+  }
+
+  void fetchJson<NetSettingsOut>("/settings/net").then(state => {
+    render(state);
+    result.textContent = "";
+  }).catch(() => {
+    result.textContent = "Не удалось загрузить настройки поиска пиров. Обновите страницу.";
+  });
+  return networkRow("Поиск пиров", "На всех движках, кроме приватных раздач.",
+    el("div", { className: "net-toggles" }, toggles.map(t => t.row)),
+    [el("span", { className: "field__hint" }, ["Автосохранение"])], result);
 }
 
 type UnchokeSettingsOut = {
@@ -3542,12 +3539,6 @@ type UnchokeSettingsOut = {
 type AnnounceSettingsOut = { announce_url: string; applied?: number; errors?: number };
 
 function mountAnnounceSettingsPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Анонсер новых торрентов"]));
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Пусто — в новый .torrent трекер не пишется. Адрес применяется к следующей сборке на движках, контейнер пересоздавать не нужно. Уже созданные файлы не меняются.",
-  ]);
   const input = el("input", {
     type: "url",
     placeholder: "https://rdbtr.rudub.space/announce.php",
@@ -3595,23 +3586,11 @@ function mountAnnounceSettingsPanel(): HTMLElement {
       /* ignore */
     }
   })();
-  body.append(
-    hint,
-    el("label", { className: "limits-form__field" }, ["Адрес трекера", input]),
-    el("div", { className: "btn-row" }, [saveBtn, clearBtn]),
-    result,
-  );
-  panel.append(body);
-  return panel;
+  return networkRow("Анонсер", "Только для новых .torrent. Пустой адрес отключает трекер.",
+    el("label", { className: "limits-form__field" }, ["Адрес трекера", input]), [saveBtn, clearBtn], result);
 }
 
 function mountUnchokeSettingsPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Раздача сразу многим"]));
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Сколько пиров сессия кормит сразу и кого выбирает. Слоты общие на движок, не на одну раздачу. 8 и fastest_upload — как в libtorrent; кнопка рядом возвращает дефолт.",
-  ]);
   const slots = el("input", { type: "number", min: "-1", max: "256" }) as HTMLInputElement;
   const algo = el("select", { className: "select" }) as HTMLSelectElement;
   for (const [value, label] of [
@@ -3622,7 +3601,8 @@ function mountUnchokeSettingsPanel(): HTMLElement {
     algo.append(el("option", { value }, [label]));
   }
   const saveBtn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Применить"]);
-  const revertBtn = el("button", { type: "button", className: "btn btn--sm" }, ["Откатить к 8 / fastest"]);
+  const revertBtn = el("button", { type: "button", className: "btn btn--sm" }, ["Сбросить"]);
+  revertBtn.title = "8 слотов, самый быстрый";
   const result = el("p", { className: "field__hint" }, [""]);
 
   const setAll = (s: UnchokeSettingsOut) => {
@@ -3669,18 +3649,11 @@ function mountUnchokeSettingsPanel(): HTMLElement {
     }
   })();
 
-  body.append(
-    hint,
+  return networkRow("Слоты отдачи", "Общие для каждого движка. −1 включает автоматический выбор.",
     el("div", { className: "limits-form" }, [
-      el("label", { className: "limits-form__field" }, ["Слоты (−1 = авто)", slots]),
+      el("label", { className: "limits-form__field" }, ["Слоты", slots]),
       el("label", { className: "limits-form__field" }, ["Алгоритм", algo]),
-      saveBtn,
-      revertBtn,
-    ]),
-    result,
-  );
-  panel.append(body);
-  return panel;
+    ]), [saveBtn, revertBtn], result);
 }
 
 type UploadLimitsOut = { max_parallel_uploads: number; chunk_concurrency: number };
@@ -3856,17 +3829,12 @@ function mountWorkQueuesPanel(): HTMLElement {
 }
 
 function mountPrivateMaintenancePanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Приватные трекеры"]));
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Прогнать все раздачи и автоматически отключить DHT/PEX/LSD там, где трекер приватный (флаг private или passkey в адресе). Применяется к уже запущенным раздачам.",
-  ]);
-  const btn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, [
-    "Применить приватный режим ко всем",
+  const btn = el("button", { type: "button", className: "btn btn--sm network-private" }, [
+    "Проверить все раздачи",
   ]);
   const result = el("p", { className: "field__hint" }, [""]);
   btn.addEventListener("click", async () => {
+    if (!window.confirm("Проверить все раздачи и отключить DHT, PEX и LSD у приватных?")) return;
     btn.disabled = true;
     result.textContent = "Обрабатываю…";
     try {
@@ -3883,9 +3851,8 @@ function mountPrivateMaintenancePanel(): HTMLElement {
       btn.disabled = false;
     }
   });
-  body.append(hint, btn, result);
-  panel.append(body);
-  return panel;
+  return networkRow("Приватные трекеры", "Отключить DHT, PEX и LSD для существующих приватных раздач.",
+    el("span"), [btn], result);
 }
 
 function mountQuotasPanel(): HTMLElement {
