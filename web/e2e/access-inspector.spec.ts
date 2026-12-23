@@ -39,6 +39,17 @@ test("admin inspects users and keys independently", async ({ page }) => {
   await expect(detail).toContainText("Основная учётная запись");
   await expect(detail.locator("select")).toHaveCount(0);
   await expect(detail.getByText("Удалить")).toHaveCount(0);
+  const bounds = await page.evaluate(() => [".settings-tabs", ".access-directory", ".access-detail", ".access-tools", ".settings-title-row h1"]
+    .map(selector => document.querySelector(selector)!.getBoundingClientRect().toJSON()));
+  const [menu, list, card, tools, title] = bounds;
+  expect(list.top).toBe(menu.top);
+  expect(card.top).toBe(menu.top);
+  expect(list.bottom).toBe(card.bottom);
+  expect(tools.bottom).toBeLessThan(menu.top);
+  expect(Math.abs(tools.y + tools.height / 2 - title.y - title.height / 2)).toBeLessThan(1);
+  await page.getByRole("tab", { name: "Информация" }).click();
+  await expect(page.locator(".access-tools")).toBeHidden();
+  await page.getByRole("tab", { name: "Пользователи" }).click();
   await picks.nth(1).click();
   await expect(detail).toContainText("marina");
   await detail.locator("select").selectOption("viewer");

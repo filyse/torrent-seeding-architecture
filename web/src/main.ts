@@ -9404,7 +9404,7 @@ type AccessItem = {
   last_used_at: string | null;
 });
 
-function mountAccessInspector(): HTMLElement {
+function mountAccessInspector(tools: HTMLElement): HTMLElement {
   type Kind = "users" | "keys";
   const records: Record<Kind, AccessItem[]> = { users: [], keys: [] };
   const selected: Record<Kind, number | undefined> = { users: undefined, keys: undefined };
@@ -9420,11 +9420,11 @@ function mountAccessInspector(): HTMLElement {
   const tabs = el("div", { className: "access-tabs" });
   const list = el("div", { className: "access-list" });
   const detail = el("section", { className: "panel access-detail" });
+  tools.append(
+    button("+ Пользователь", () => choose("users", true), "btn--primary"),
+    button("+ Ключ API", () => choose("keys", true)),
+  );
   const panel = el("div", { className: "access-inspector" }, [
-    el("div", { className: "access-tools" }, [
-      button("+ Пользователь", () => choose("users", true), "btn--primary"),
-      button("+ Ключ API", () => choose("keys", true)),
-    ]),
     el("aside", { className: "panel access-directory" }, [tabs, list]), detail,
   ]);
   function choose(kind: Kind, add = false) {
@@ -9457,7 +9457,7 @@ function mountAccessInspector(): HTMLElement {
   async function write(run: () => Promise<void>) {
     if (busy) return;
     busy = true;
-    panel.inert = true;
+    panel.inert = tools.inert = true;
     try {
       await run();
       creating = false;
@@ -9466,7 +9466,7 @@ function mountAccessInspector(): HTMLElement {
       showToast(e instanceof Error ? e.message : String(e), true);
     } finally {
       busy = false;
-      panel.inert = false;
+      panel.inert = tools.inert = false;
       if (!creating) paint();
     }
   }
@@ -9567,9 +9567,9 @@ function mountAccessInspector(): HTMLElement {
     if (errors[active]) {
       list.append(el("p", { className: "field__hint" }, [errors[active]!]),
         button("Повторить", async () => {
-          panel.inert = true;
+          panel.inert = tools.inert = true;
           await load(active);
-          panel.inert = false;
+          panel.inert = tools.inert = false;
           paint();
         }));
       return;
@@ -9599,9 +9599,9 @@ function mountAccessInspector(): HTMLElement {
       button(active === "users" ? "Добавить пользователя" : "Создать ключ", () => choose(active, true)));
   }
   list.textContent = "Загрузка…";
-  panel.inert = true;
+  panel.inert = tools.inert = true;
   void Promise.all([load("users"), load("keys")]).then(() => {
-    panel.inert = false;
+    panel.inert = tools.inert = false;
     paint();
   });
   return panel;
@@ -11806,6 +11806,7 @@ function mountCabinetShell(root: HTMLElement): void {
 }
 
 function mountSettingsShell(root: HTMLElement): void {
+  const accessTools = el("div", { className: "access-tools" });
   const back = navLink("← Назад к списку", () => setHashList());
 
   const header = el("header", { className: "settings-header" }, [back, profileControl()]);
@@ -11838,7 +11839,7 @@ function mountSettingsShell(root: HTMLElement): void {
       id: "users",
       label: "Пользователи",
       visible: isAdmin(),
-      panels: () => [mountAccessInspector()],
+      panels: () => [mountAccessInspector(accessTools)],
     },
     {
       id: "limits",
@@ -11893,6 +11894,7 @@ function mountSettingsShell(root: HTMLElement): void {
 
   const selectTab = (id: SettingsTab) => {
     activeSettingsTab = id;
+    accessTools.hidden = id !== "users";
     try {
       localStorage.setItem(SETTINGS_TAB_KEY, id);
     } catch {
@@ -11921,7 +11923,9 @@ function mountSettingsShell(root: HTMLElement): void {
     paneWrap.append(pane);
   }
 
-  root.append(header, el("h1", { className: "cabinet-title" }, ["Настройки"]),
+  root.append(header, el("div", { className: "settings-title-row" }, [
+    el("h1", { className: "cabinet-title" }, ["Настройки"]), accessTools,
+  ]),
     el("div", { className: "settings-layout" }, [tabBar, paneWrap]));
   selectTab(activeSettingsTab);
 

@@ -2533,7 +2533,7 @@ body[data-view="settings"] #app { max-width: 82rem; }
   display: grid;
   grid-template-columns: minmax(21rem, 2fr) minmax(0, 3fr);
   gap: 1rem;
-  align-items: start;
+  align-items: stretch;
 }
 .access-tools, .access-tabs, .access-actions, .access-fact, .access-pick, .access-identity {
   display: flex;
@@ -2541,7 +2541,16 @@ body[data-view="settings"] #app { max-width: 82rem; }
   gap: .65rem;
 }
 .access-tools, .access-tabs, .access-actions, .access-fact { flex-wrap: wrap; }
-.access-tools { grid-column: 1/-1; justify-content: flex-end; }
+.settings-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin: 1.75rem 0 1.45rem;
+}
+.settings-title-row .cabinet-title { margin: 0; }
+.access-tools[hidden] { display: none; }
 .access-directory, .access-detail { padding: 1.15rem; overflow-wrap: anywhere; }
 .access-tabs { gap: .25rem; margin-bottom: .9rem; }
 .access-tabs .btn { background: transparent; border-color: transparent; box-shadow: none; }
@@ -2583,7 +2592,7 @@ body[data-view="settings"] #app { max-width: 82rem; }
 @media (max-width: 800px) {
   .access-inspector { grid-template-columns: minmax(0,1fr); }
   .access-list { max-height: 32vh; }
-  .access-tools { justify-content: flex-start; }
+  .settings-title-row { margin: 1rem 0 .65rem; }
   .access-directory, .access-detail { padding: .8rem; }
 }
 .settings-group-title { margin: .5rem 0 0; font-size: 1.1rem; }
