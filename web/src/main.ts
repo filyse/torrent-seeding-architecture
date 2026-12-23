@@ -97,6 +97,7 @@ type TorrentOut = {
 // Посессионная статистика одного движка — то, из чего складывается агрегат.
 // Скорости libtorrent отдаёт в БАЙТАХ/с (payload, без протокольного оверхеда).
 type EngineSessionStats = {
+  disk_free?: number | null;
   error?: boolean;
   /** API 1.26.16: движок не ответил вовремя, это его последний удачный ответ. */
   stale?: boolean;
@@ -4662,6 +4663,78 @@ function buildResumableRow(
   return wrap;
 }
 
+type MigrationTarget = Pick<EngineOut, "id" | "disk_free" | "online"> & { stale?: boolean };
+
+function bindMigrationTargets(select: HTMLSelectElement, btn: HTMLButtonElement, source?: string) {
+  let busy = false;
+  let loading = false;
+  let revision = 0;
+  const placeholder = source ? "Выберите целевой движок…" : "Перенести на…";
+  const sync = () => {
+    select.disabled = busy;
+    btn.disabled = busy || !select.value || !!select.selectedOptions[0]?.disabled;
+  };
+  const render = (rows: MigrationTarget[], empty = "Нет других движков") => {
+    if (busy) return;
+    revision++;
+    const targets = rows.filter((e) => e.id !== source)
+      .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+    const current = select.value;
+    const options = [new Option(targets.length ? placeholder : empty, "")];
+    for (const e of targets) {
+      // При округлении до десятых ТБ разница в десятки ГБ не видна.
+      const size = e.disk_free != null && e.disk_free >= 1024 ** 4
+        ? (e.disk_free / 1024 ** 3).toFixed(1) + " GB"
+        : fmtBytes(e.disk_free);
+      const free = e.disk_free == null || e.stale ? "место неизв." : "своб. " + size;
+      const status = e.online === false ? " — офлайн" : e.stale ? " — устарело" : "";
+      const option = new Option(e.id + " · " + free + status, e.id);
+      option.disabled = e.online === false || !!e.stale;
+      options.push(option);
+    }
+    if (options.length !== select.length || options.some((o, i) => {
+      const prev = select.options[i];
+      return prev.value !== o.value || prev.text !== o.text || prev.disabled !== o.disabled;
+    })) {
+      select.replaceChildren(...options);
+      select.value = options.some((o) => o.value === current && !o.disabled) ? current : "";
+      select.dispatchEvent(new Event("cselect-sync"));
+    }
+    sync();
+  };
+  const refresh = async () => {
+    if (busy || loading) return;
+    loading = true;
+    const started = revision;
+    try {
+      const rows = await fetchJson<EngineOut[]>("/engines", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+      if (revision === started) render(rows);
+    } catch {
+      if (revision === started) render([], "Движки недоступны — повторить");
+    } finally {
+      loading = false;
+    }
+  };
+  select.addEventListener("change", sync);
+  select.addEventListener("pointerdown", () => void refresh());
+  select.addEventListener("keydown", (ev) => {
+    if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(ev.key)) void refresh();
+  });
+  return {
+    refresh,
+    update(stats: Record<string, EngineSessionStats>) {
+      render(Object.entries(stats).map(([id, s]) => ({
+        id, disk_free: s.disk_free, online: !s.error, stale: s.stale,
+      })));
+    },
+    setBusy(value: boolean) {
+      busy = value;
+      revision++;
+      sync();
+    },
+  };
+}
+
 function buildMigrateRow(data: TorrentDetailOut, onStarted: () => void): HTMLElement {
   if (isMigrationStatus(data.status)) return buildMigrateProgress(data, onStarted);
   const host = el("div", { className: "migrate-host" });
@@ -4682,51 +4755,20 @@ function buildMigrateRow(data: TorrentDetailOut, onStarted: () => void): HTMLEle
   const btn = el("button", { type: "button", className: "btn btn--sm" }, ["Перенести"]) as HTMLButtonElement;
   btn.disabled = true;
 
-  const migrating = isMigrationStatus(data.status);
-  if (migrating) {
-    select.replaceChildren(el("option", { value: "" }, ["Перенос выполняется…"]));
-    select.disabled = true;
-  } else {
-    void (async () => {
-      try {
-        const engines = await fetchJson<EngineOut[]>("/engines");
-        select.replaceChildren();
-        const targets = engines.filter((e) => e.id !== data.engine_id);
-        if (targets.length === 0) {
-          select.append(el("option", { value: "" }, ["Нет других движков"]));
-          return;
-        }
-        select.append(el("option", { value: "" }, ["Выберите целевой движок…"]));
-        for (const e of targets) {
-          const free = e.disk_free != null ? `своб. ${fmtBytes(e.disk_free)}` : "место неизв.";
-          const off = e.online === false ? " — офлайн" : "";
-          const opt = el("option", { value: e.id }, [`${e.id} · ${free}${off}`]) as HTMLOptionElement;
-          if (e.online === false) opt.disabled = true;
-          select.append(opt);
-        }
-        btn.disabled = true;
-      } catch (e) {
-        select.replaceChildren(el("option", { value: "" }, ["Ошибка загрузки движков"]));
-        showToast(e instanceof Error ? e.message : String(e), true);
-      }
-    })();
-  }
-
-  select.addEventListener("change", () => {
-    btn.disabled = !select.value;
-  });
+  const targets = bindMigrationTargets(select, btn, data.engine_id);
+  void targets.refresh();
 
   btn.addEventListener("click", async () => {
     const target = select.value;
     if (!target) return;
-    btn.disabled = true;
+    targets.setBusy(true);
     try {
       await postAction(`/torrents/${data.id}/migrate?engine_id=${encodeURIComponent(target)}`);
       showToast(`Перенос на ${target} запущен`);
       onStarted();
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), true);
-      btn.disabled = false;
+      targets.setBusy(false);
     }
   });
 
@@ -5445,6 +5487,9 @@ function applySessionStats(sessionBarHost: HTMLElement, stats?: SessionStats | n
   if (!stats) return;
   if (stats.total_size == null && lastTotalContentSize != null) {
     stats.total_size = lastTotalContentSize;
+  }
+  if (stats !== lastSessionStats && stats.by_engine) {
+    sessionBarHost.dispatchEvent(new CustomEvent("engine-stats", { detail: stats.by_engine }));
   }
   lastSessionStats = stats;
   sessionBarHost.replaceChildren();
@@ -7210,28 +7255,11 @@ function mountListShell(root: HTMLElement): void {
     "Перенести",
   ]) as HTMLButtonElement;
   bulkMigrateBtn.disabled = true;
-  let bulkEnginesLoaded = false;
-  const loadBulkEngines = async () => {
-    if (bulkEnginesLoaded) return;
-    try {
-      const engines = await fetchJson<EngineOut[]>("/engines");
-      engines.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-      bulkMigrateSelect.replaceChildren(el("option", { value: "" }, ["Перенести на…"]));
-      for (const e of engines) {
-        const free = e.disk_free != null ? `своб. ${fmtBytes(e.disk_free)}` : "место неизв.";
-        const off = e.online === false ? " — офлайн" : "";
-        const opt = el("option", { value: e.id }, [`${e.id} · ${free}${off}`]) as HTMLOptionElement;
-        if (e.online === false) opt.disabled = true;
-        bulkMigrateSelect.append(opt);
-      }
-      bulkMigrateSelect.disabled = false;
-      bulkEnginesLoaded = true;
-    } catch {
-      bulkMigrateSelect.replaceChildren(el("option", { value: "" }, ["Движки недоступны"]));
+  const bulkTargets = bindMigrationTargets(bulkMigrateSelect, bulkMigrateBtn);
+  sessionBarHost.addEventListener("engine-stats", (event) => {
+    if (selectedIds.size && !document.hidden) {
+      bulkTargets.update((event as CustomEvent<NonNullable<SessionStats["by_engine"]>>).detail);
     }
-  };
-  bulkMigrateSelect.addEventListener("change", () => {
-    bulkMigrateBtn.disabled = !bulkMigrateSelect.value;
   });
   const runBulkMigrate = async () => {
     const ids = [...selectedIds];
@@ -7249,8 +7277,7 @@ function mountListShell(root: HTMLElement): void {
       )
     )
       return;
-    bulkMigrateBtn.disabled = true;
-    bulkMigrateSelect.disabled = true;
+    bulkTargets.setBusy(true);
     try {
       let ok = 0;
       let skipped = 0;
@@ -7284,8 +7311,7 @@ function mountListShell(root: HTMLElement): void {
       // операции; без восстановления после переноса селект/кнопка оставались
       // disabled, и следующий перенос был недоступен до перезагрузки (F5).
       bulkMigrateSelect.value = "";
-      bulkMigrateSelect.disabled = !bulkEnginesLoaded;
-      bulkMigrateBtn.disabled = true;
+      bulkTargets.setBusy(false);
     }
   };
   bulkMigrateBtn.addEventListener("click", () => void runBulkMigrate());
@@ -7650,10 +7676,10 @@ function mountListShell(root: HTMLElement): void {
     bulkCount.textContent = `Выбрано: ${n}`;
     const show = n > 0;
     if (show !== bulkOpen) {
+      if (show) void bulkTargets.refresh();
       bulkOpen = show;
       bulkMotion = playFold(bulkSlot, show, bulkMotion);
     }
-    if (n > 0) void loadBulkEngines();
   }
   selectionChanged = syncBulkBar;
   syncBulkBar();
@@ -7675,7 +7701,10 @@ function mountListShell(root: HTMLElement): void {
 
   reloadEngines();
   void reloadLabels();
+  const initialStats = lastSessionStats;
   void loadSessionStats().then((s) => {
+    // Не подменяем уже полученный кадр WS/SSE более ранним HTTP-снимком.
+    if (lastSessionStats !== initialStats || !listHost.isConnected) return;
     if (s) applySessionStats(sessionBarHost, s);
     else sessionBarHost.replaceChildren();
   });
@@ -7686,11 +7715,12 @@ function mountListShell(root: HTMLElement): void {
   });
 
   const onVisibility = () => {
-    if (parseRoute().view !== "list") return;
+    if (!listHost.isConnected || parseRoute().view !== "list") return;
     if (document.hidden) {
       stopListStream();
       stopListPoll();
     } else {
+      if (selectedIds.size) void bulkTargets.refresh();
       void refresh();
       startStream();
     }
