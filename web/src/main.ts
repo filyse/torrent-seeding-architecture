@@ -9750,15 +9750,45 @@ function formatJobResult(job: string, res: JobResultOut): string {
 }
 
 function maintenanceDialog(title: string, content: HTMLElement) {
-  const close = el("button", { type: "button", className: "btn btn--sm" }, ["Закрыть"]);
+  const close = el("button", { type: "button", className: "ops-close", title: "Закрыть" }, ["×"]);
+  close.setAttribute("aria-label", "Закрыть");
   const dialog = document.createElement("dialog");
   dialog.className = "ops-dialog";
   dialog.setAttribute("aria-label", title);
-  dialog.append(el("div", { className: "ops-head" }, [el("strong", {}, [title]), close]), content);
+  dialog.append(el("div", { className: "ops-sheet" }, [
+    el("div", { className: "ops-head" }, [el("strong", {}, [title]), close]),
+    content,
+  ]));
   close.onclick = () => dialog.close();
+  let startedOutside = false;
+  dialog.onpointerdown = event => { startedOutside = event.target === dialog; };
+  dialog.onclick = event => {
+    if (startedOutside && event.target === dialog) dialog.close();
+  };
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);
   dialog.showModal();
+  return dialog;
+}
+
+function confirmMaintenance(action: string, message: string): Promise<boolean> {
+  const cancel = el("button", { type: "button", className: "btn" }, ["Отмена"]);
+  const accept = el("button", { type: "button", className: "btn btn--danger" }, [action]);
+  const dialog = maintenanceDialog("Подтверждение действия", el("div", { className: "ops-confirm" }, [
+    el("p", {}, [message]), el("div", { className: "btn-row" }, [cancel, accept]),
+  ]));
+  cancel.onclick = () => dialog.close();
+  accept.onclick = () => dialog.close("accepted");
+  cancel.focus();
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "accepted"), { once: true });
+  });
+}
+
+function maintenanceFact(label: string, value: string, state = "") {
+  return el("div", { className: "ops-fact" }, [
+    el("span", {}, [label]), el("strong", { className: state }, [value]),
+  ]);
 }
 
 function mountOperations() {
@@ -9824,7 +9854,7 @@ function mountComponentsPanel(updated: () => void): HTMLElement {
   const ORDER = ["api", "db", "redis", "queue_worker"];
 
   const restart = async (service: string, btn: HTMLButtonElement) => {
-    if (!window.confirm(CONFIRMS[service] ?? `Перезапустить «${service}»?`)) return;
+    if (!await confirmMaintenance("Перезапустить", CONFIRMS[service] ?? `Перезапустить «${service}»?`)) return;
     btn.disabled = true;
     try {
       const r = await fetchJson<{ message?: string }>(
@@ -9852,11 +9882,8 @@ function mountComponentsPanel(updated: () => void): HTMLElement {
       for (const svc of ORDER) {
         const c = byService.get(svc);
         const running = c?.state === "running";
-        const row = el("div", { className: `key-row${running ? "" : " key-row--off"}` });
-        const meta = el("div", { className: "key-row__meta" }, [
-          el("span", { className: "key-row__name" }, [LABELS[svc] ?? svc]),
-          el("span", { className: "key-row__sub" }, [c?.status ?? "контейнер не найден"]),
-        ]);
+        const row = el("div", { className: "ops-content" });
+        const meta = maintenanceFact("Состояние", c?.status ?? "Контейнер не найден", running ? "good" : "bad");
         const btn = el("button", { type: "button", className: "btn btn--sm btn--danger" }, [
           "Перезапустить",
         ]) as HTMLButtonElement;
@@ -9866,7 +9893,7 @@ function mountComponentsPanel(updated: () => void): HTMLElement {
         const tile = el("button", { type: "button", className: running ? "is-up" : "is-down",
           title: c?.status ?? "Контейнер не найден" }, [LABELS[svc]]);
         tile.dataset.op = svc + " " + LABELS[svc];
-        tile.onclick = () => maintenanceDialog("Компонент", row);
+        tile.onclick = () => maintenanceDialog("Компонент · " + LABELS[svc], row);
         list.append(tile);
       }
     } catch (e) {
@@ -9920,8 +9947,8 @@ function mountMaintenancePanel(pickService: () => void): HTMLElement {
   const restoreAll = el("button", { type: "button", className: "btn btn--sm btn--primary" }, [
     "Восстановить все движки",
   ]);
-  restoreAll.addEventListener("click", () => {
-    if (!window.confirm("Запустить восстановление всех раздач из БД на всех движках?")) return;
+  restoreAll.addEventListener("click", async () => {
+    if (!await confirmMaintenance("Восстановить все", "Запустить восстановление всех раздач из БД на всех движках?")) return;
     void run("/jobs/restore-all", "Восстановление всех движков", restoreAll);
   });
 
@@ -10154,7 +10181,7 @@ function mountEngineRegistryPanel(updated: () => void): HTMLElement {
   const jobBtn = (label: string, path: string, confirmMsg?: string) => {
     const b = el("button", { type: "button", className: "btn btn--sm" }, [label]) as HTMLButtonElement;
     b.addEventListener("click", async () => {
-      if (confirmMsg && !window.confirm(confirmMsg)) return;
+      if (confirmMsg && !await confirmMaintenance("Восстановить", confirmMsg)) return;
       b.disabled = true;
       try {
         const enq = await fetchJson<JobEnqueueOut>(path, { method: "POST" });
@@ -10186,19 +10213,18 @@ function mountEngineRegistryPanel(updated: () => void): HTMLElement {
       rows.sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
       for (const e of rows) {
         const offline = e.stale || !e.in_pool;
-        const row = el("div", { className: `key-row${offline ? " key-row--off" : ""}` });
+        const row = el("div", { className: "ops-content" });
         const tags: string[] = [e.source];
         if (e.in_pool) tags.push("в пуле");
         if (e.stale) tags.push("устаревший отклик");
         if (!e.enabled) tags.push("выключен");
-        const meta = el("div", { className: "key-row__meta" }, [
-          el("span", { className: "key-row__name" }, [
-            e.id,
-            el("span", { className: "key-row__tag" }, [e.url.startsWith("https") ? "TLS" : "—"]),
-          ]),
-          el("span", { className: "key-row__sub" }, [
-            `${tags.join(" · ")} · отклик ${fmtAge(e.age_seconds)}`,
-          ]),
+        const meta = el("div", {}, [
+          maintenanceFact("Состояние", !e.enabled ? "Выключен" : e.stale ? "Устаревший отклик" :
+            e.in_pool ? "В пуле" : "Вне пула", offline || !e.enabled ? "bad" : "good"),
+          maintenanceFact("Последний отклик", fmtAge(e.age_seconds)),
+          maintenanceFact("Регистрация", e.source === "dynamic" ? "Динамическая" :
+            e.source === "static" ? "Статическая" : e.source),
+          maintenanceFact("Соединение", e.url.startsWith("https") ? "HTTPS · TLS" : "HTTP"),
         ]);
         const connOut = el("span", { className: "key-row__sub" }, [""]);
         const probeBtn = el("button", { type: "button", className: "btn btn--sm" }, [
@@ -10218,7 +10244,7 @@ function mountEngineRegistryPanel(updated: () => void): HTMLElement {
           "Перезапустить",
         ]) as HTMLButtonElement;
         restartBtn.addEventListener("click", async () => {
-          if (!window.confirm(`Перезапустить контейнер движка «${e.id}»?`)) return;
+          if (!await confirmMaintenance("Перезапустить", `Перезапустить контейнер движка «${e.id}»?`)) return;
           restartBtn.disabled = true;
           try {
             await fetchJson(`/components/${encodeURIComponent(`engine-${e.id}`)}/restart`, {
@@ -10234,7 +10260,7 @@ function mountEngineRegistryPanel(updated: () => void): HTMLElement {
         });
         row.append(
           meta,
-          el("div", { className: "btn-row" }, [probeBtn, restoreBtn, registerBtn, restartBtn]),
+          el("div", { className: "btn-row" }, [probeBtn, registerBtn, restoreBtn, restartBtn]),
           connOut,
         );
         const prefix = e.id.match(/^[a-z]+/i)?.[0].toUpperCase() ?? "#";
@@ -10447,7 +10473,7 @@ function mountBackupsPanel(): HTMLElement {
   };
 
   const doDelete = async (b: BackupItem, btn: HTMLButtonElement) => {
-    if (!window.confirm(`Удалить копию «${b.filename}»? Действие необратимо.`)) return;
+    if (!await confirmMaintenance("Удалить", `Удалить копию «${b.filename}»? Действие необратимо.`)) return;
     btn.disabled = true;
     try {
       await fetchDelete(`/backups/${encodeURIComponent(b.filename)}`);
@@ -10461,7 +10487,7 @@ function mountBackupsPanel(): HTMLElement {
 
   const doRestore = async (b: BackupItem, btn: HTMLButtonElement) => {
     if (
-      !window.confirm(
+      !await confirmMaintenance("Восстановить БД",
         `Восстановить БД из «${b.filename}»?\n\nТекущие данные будут перезаписаны этим снимком. ` +
           "Действие необратимо.",
       )
