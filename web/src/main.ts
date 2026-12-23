@@ -3120,46 +3120,21 @@ function renderSkeletons(listEl: HTMLElement, n = 6): void {
   listEl.replaceChildren(box);
 }
 
-function mountGlobalLimitsPanel(): HTMLElement {
-  const panel = el("details", { className: "panel panel--compact" });
-  const body = el("div", { className: "panel__body" });
-  const dlInput = el("input", { type: "number", min: "0", placeholder: "0 = ∞", required: "required" }) as HTMLInputElement;
-  const ulInput = el("input", { type: "number", min: "0", placeholder: "0 = ∞", required: "required" }) as HTMLInputElement;
-  const applyBtn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, [
-    "Применить на все движки",
-  ]);
-  applyBtn.addEventListener("click", async () => {
-    if (!dlInput.reportValidity() || !ulInput.reportValidity()) return;
-    applyBtn.disabled = true;
-    const parse = (s: string) => {
-      const n = Number(s.trim());
-      return Number.isFinite(n) && n > 0 ? Math.round(n * 1024) : 0;
-    };
-    try {
-      await fetchJson("/session/limits", {
-        method: "POST",
-        body: JSON.stringify({ download_limit: parse(dlInput.value), upload_limit: parse(ulInput.value) }),
-      });
-      showToast("Глобальные лимиты применены");
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : String(e), true);
-    } finally {
-      applyBtn.disabled = false;
-    }
-  });
-  body.append(
-    el("p", { className: "field__hint" }, [
-      "Укажите обе скорости для каждого движка. 0 снимает ограничение. Постоянные значения в таблице не изменяются.",
-    ]),
-    el("div", { className: "limits-form" }, [
-      el("label", { className: "limits-form__field" }, ["↓ КБ/с", dlInput]),
-      el("label", { className: "limits-form__field" }, ["↑ КБ/с", ulInput]),
-      applyBtn,
-    ]),
-  );
-  panel.append(el("summary", {}, ["Временные лимиты сессии для всех движков"]), body);
-  return panel;
-}
+type SpeedAction = "engines" | "wan" | "clear" | "undo";
+type SpeedRule = {
+  base: number[];
+  download?: { rate: number; until: number };
+  upload?: { rate: number; until: number };
+};
+type SpeedState = {
+  revision: number;
+  policy: Record<string, SpeedRule>;
+  pending: string[];
+  now: number;
+  undo?: { ids: string[]; items: Record<string, SpeedRule> };
+  history: { at: number; actor: string; action: SpeedAction; ids: string[]; wan: string;
+    minutes: number; until?: number; download: number | null; upload: number | null }[];
+};
 
 function mountBatchLimits() {
   const root = el("div", { className: "batch-layout" });
@@ -3171,23 +3146,40 @@ function mountBatchLimits() {
   const tags = el("div", { className: "batch-actions" });
   const input = () => el("input", { type: "number", min: "0", step: "1", placeholder: "Не менять" }) as HTMLInputElement;
   const dl = input(), ul = input();
+  let state: SpeedState | null = null;
+  const scope = el("select", { className: "select", "aria-label": "Режим скорости" }) as HTMLSelectElement;
+  const duration = el("select", { className: "select", "aria-label": "Срок действия" }) as HTMLSelectElement;
+  for (const [value, title] of [["0","Постоянно"],["15","15 минут"],["60","1 час"],["180","3 часа"],["custom","До даты и времени"]]) {
+    duration.append(el("option", { value }, [title]));
+  }
+  const deadline = el("input", { type: "datetime-local", "aria-label": "Срок в местном времени" }) as HTMLInputElement;
+  deadline.hidden = true;
+  duration.onchange = () => { deadline.hidden = duration.value !== "custom"; };
+  const summary = el("div", { className: "speed-summary" });
+  const history = el("details", { className: "panel speed-history" });
+  const undo = el("button", { type: "button", className: "btn btn--sm" }, ["Отменить последнее"]) as HTMLButtonElement;
+  const clear = el("button", { type: "button", className: "btn btn--sm btn--danger" }, ["Снять все лимиты"]) as HTMLButtonElement;
+  undo.disabled = clear.disabled = true;
+  const actions = el("div", { className: "batch-actions" }, [undo, clear]);
+  const status = el("div", { className: "field__hint", role: "status" });
+  const hint = el("small");
   const apply = el("button", { type: "submit", className: "btn btn--primary" }, ["Применить"]) as HTMLButtonElement;
   const editor = el("form", { className: "panel batch-editor" }, [
-    el("h2", {}, ["Изменить выбранные"]),
+    el("h2", {}, ["Изменить выбранные"]), scope, hint,
     el("div", { className: "batch-selection" }, [count, tags]),
     el("div", { className: "batch-fields" }, [
       el("label", {}, ["↓ Скачивание, КБ/с", dl]),
       el("label", {}, ["↑ Отдача, КБ/с", ul]),
     ]),
     el("small", {}, ["Пустое поле сохраняет текущий лимит. 0 снимает ограничение."]),
-    apply,
+    duration, deadline, apply,
   ]);
   const panel = el("section", { className: "panel batch-list" }, [
     el("div", { className: "batch-head" }, [
       el("h2", {}, ["Выберите движки"]), refreshIconBtn(() => void load()),
     ]), groups, notice, table,
   ]);
-  root.append(panel, el("div", { className: "batch-side" }, [editor, result]));
+  root.append(panel, el("div", { className: "batch-side" }, [editor, actions, result, status, summary]), history);
   let engines: EngineOut[] = [];
   let links: WanLinkOut[] = [];
   const selected = new Set<string>();
@@ -3195,21 +3187,73 @@ function mountBatchLimits() {
   const free = new Map<string, HTMLElement>();
   const display = (rate?: number | null) => rate ? (rate / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 3 }) : "∞";
 
+  const title = (action: SpeedAction) => ({
+    engines: "На каждый движок", wan: "Общий лимит WAN", clear: "Снять все лимиты", undo: "Отмена изменения",
+  })[action];
+  const period = (time: number) => new Date(time * 1000).toLocaleString("ru-RU");
+  const valueText = (n: number | null) => n == null ? "без изменений" : n === 0 ? "без лимита" : display(n) + " КБ/с";
+  const nameOf = (key: string) => key.startsWith("w:")
+    ? links.find(l => l.id === key.slice(2))?.name ?? key.slice(2) : key.slice(2);
+  const describe = (item: SpeedRule, now: number) => (["download", "upload"] as const).map((field, j) => {
+    const timer = item[field];
+    const base = valueText(item.base[j]);
+    return (j ? "↑ " : "↓ ") + (timer && timer.until > now
+      ? valueText(timer.rate) + " до " + period(timer.until) + ", затем " + base : base);
+  }).join(" · ");
+  function showPolicy(next: SpeedState) {
+    state = next;
+    clear.disabled = false;
+    undo.disabled = !next.undo;
+    status.textContent = next.pending.length ? "Ожидают применения или повтора: " + next.pending.join(", ") : "";
+    summary.replaceChildren();
+    for (const [key, item] of Object.entries(next.policy)) {
+      if ((key.startsWith("w:") && item.base.some(Boolean)) || (item.upload?.until ?? 0) > next.now || (item.download?.until ?? 0) > next.now) {
+        summary.append(el("div", {}, [el("strong", {}, [nameOf(key)]), " · " + describe(item, next.now)]));
+      }
+    }
+    history.replaceChildren(el("summary", {}, ["История изменений · " + next.history.length]));
+    for (const event of next.history) {
+      const what = event.action === "wan" ? nameOf("w:" + event.wan) : title(event.action);
+      history.append(el("div", {}, [
+        el("strong", {}, [period(event.at) + " · " + event.actor]),
+        el("div", {}, [what + " · " + event.ids.join(", ")]),
+        ...(["engines", "wan"].includes(event.action) ? [el("small", {}, [
+          "↓ " + valueText(event.download) + " · ↑ " + valueText(event.upload) +
+          (event.until ? " · до " + period(event.until) : " · постоянно"),
+        ])] : []),
+      ]));
+    }
+  }
+  function setScope() {
+    const link = links.find(l => l.id === scope.value);
+    if (link) {
+      selected.clear();
+      for (const id of link.engines) if (checks.has(id)) selected.add(id);
+    }
+    hint.textContent = link
+      ? "Общий бюджет канала распределяется по нагрузке. Индивидуальные ограничения сохраняются."
+      : "Указанная скорость применяется отдельно к каждому выбранному движку.";
+    update();
+  }
+  scope.onchange = setScope;
   function update() {
     count.textContent = selected.size + " из " + engines.length;
     tags.replaceChildren();
     for (const [id, check] of checks) {
       check.checked = selected.has(id);
+      check.disabled = !!scope.value;
       if (check.checked) tags.append(el("span", {}, [id]));
     }
-    apply.textContent = "Применить · " + selected.size;
-    apply.disabled = !selected.size || (!dl.value && !ul.value);
+    apply.textContent = scope.value ? "Применить на канал" : "Применить · " + selected.size;
+    apply.disabled = !state || !selected.size || (!dl.value && !ul.value);
   }
   editor.addEventListener("input", update);
   function preset(name: string, members: string[], title = name) {
     const btn = el("button", { type: "button", className: "btn btn--sm", title }, [name]) as HTMLButtonElement;
     btn.disabled = members.length > 0 && !members.some(id => checks.has(id));
     btn.onclick = () => {
+      scope.value = "";
+      scope.dispatchEvent(new Event("change"));
       selected.clear();
       for (const id of members) if (checks.has(id)) selected.add(id);
       update();
@@ -3254,76 +3298,119 @@ function mountBatchLimits() {
     root.inert = true;
     notice.textContent = "Загрузка…";
     try {
-      const [rows, network] = await Promise.all([read(), fetchJson<NetworkLinksOut>("/network/links").catch(() => null)]);
+      const [rows, network, next] = await Promise.all([
+        read(), fetchJson<NetworkLinksOut>("/network/links").catch(() => null),
+        fetchJson<SpeedState>("/speed-policy", { cache: "no-store" }),
+      ]);
       engines = rows;
       links = network?.links ?? [];
+      const previous = scope.value;
+      scope.replaceChildren(el("option", { value: "" }, ["На каждый движок"]));
+      for (const link of links) {
+        if (link.engines.length) scope.append(el("option", { value: link.id }, ["Общий лимит · " + link.name]));
+      }
+      if (links.some(l => l.id === previous)) scope.value = previous;
+      scope.dispatchEvent(new Event("change"));
+      showPolicy(next);
       notice.textContent = network?.links ? "" : "Каналы недоступны. Можно выбрать движки вручную.";
       renderTable();
+      setScope();
     } catch (e) {
       notice.textContent = e instanceof Error ? e.message : String(e);
     } finally {
       root.inert = false;
     }
   }
-  editor.addEventListener("submit", async ev => {
-    ev.preventDefault();
-    if (root.inert || apply.disabled || !editor.reportValidity()) return;
-    const down = dl.value === "" ? null : Number(dl.value) * 1024;
-    const up = ul.value === "" ? null : Number(ul.value) * 1024;
-    if ([down, up].some(v => v !== null && !Number.isSafeInteger(v))) {
-      result.textContent = "Проверьте значения скорости.";
+  async function submitChange(action: SpeedAction) {
+    if (root.inert || !state) return;
+    const setting = action === "wan" || action === "engines";
+    if (setting && (apply.disabled || !editor.reportValidity())) return;
+    const revision = state.revision;
+    const ids = Array.from(selected);
+    const download = setting && dl.value !== "" ? Number(dl.value) * 1024 : null;
+    const upload = setting && ul.value !== "" ? Number(ul.value) * 1024 : null;
+    if ([download, upload].some(v => v != null && (v > 2147483647 || !Number.isSafeInteger(v)))) {
+      showToast("Слишком большая скорость", true);
       return;
     }
-    root.inert = true;
-    result.textContent = "Проверяем текущие лимиты…";
-    try {
-      // API записывает оба поля. Сохраняем точное значение второго направления в байтах.
-      engines = await read();
-      const latest = new Map(engines.map(e => [e.id, e]));
-      const failed: string[] = [], offline: string[] = [];
-      const targets = Array.from(selected);
-      for (const id of targets) {
-        const e = latest.get(id);
-        if (!e || (down === null && e.download_limit === undefined) || (up === null && e.upload_limit === undefined)) {
-          failed.push(id);
-          continue;
-        }
-        try {
-          const saved = await fetchJson<EngineOut>("/engines/" + encodeURIComponent(id) + "/limits", {
-            method: "POST",
-            body: JSON.stringify({
-              download_limit: down ?? e.download_limit ?? 0,
-              upload_limit: up ?? e.upload_limit ?? 0,
-            }),
-          });
-          e.download_limit = saved.download_limit;
-          e.upload_limit = saved.upload_limit;
-          e.online = saved.online;
-          if (!saved.online) offline.push(id);
-        } catch {
-          failed.push(id);
-        }
+    const minutes = !setting ? 0 : duration.value === "custom"
+      ? Math.ceil((new Date(deadline.value).getTime() - Date.now()) / 60000) : Number(duration.value);
+    if (!Number.isFinite(minutes) || minutes > 525600 || (setting && duration.value === "custom" && minutes < 1)) {
+      showToast("Выберите будущее время в пределах года", true);
+      return;
+    }
+    const until = setting && duration.value === "custom" ? new Date(deadline.value).getTime() / 1000 : null;
+    const wan = action === "wan" ? scope.value : "";
+    const lines = [title(action)];
+    if (setting) {
+      lines.push((wan ? nameOf("w:" + wan) + " · " : "") + ids.join(", "),
+        "↓ " + valueText(download) + " · ↑ " + valueText(upload),
+        minutes ? "До " + period(until ?? Date.now() / 1000 + minutes * 60) : "Постоянно, с отменой таймера изменённого направления");
+      for (const k of wan ? ["w:" + wan] : ids.map(id => "e:" + id)) {
+        lines.push(nameOf(k) + " сейчас: " + describe(state.policy[k] ?? { base: [0, 0] }, state.now));
       }
-      result.textContent = [
-        "Сохранено " + (targets.length - failed.length) + " из " + targets.length + ".",
-        offline.length ? "Сохранено без применения онлайн — " + offline.join(", ") + "." : "",
-        failed.length ? "Не удалось сохранить — " + failed.join(", ") + "." : "",
-      ].filter(Boolean).join(" ");
-      if (failed.length) {
-        selected.clear();
-        failed.forEach(id => selected.add(id));
-      } else editor.reset();
-      renderTable();
+    } else if (action === "clear") {
+      lines.push("Снять постоянные и временные ограничения скорости всех движков и WAN?",
+        "Квоты и лимиты отдельных раздач сохранятся.",
+        Array.from(new Set([...engines.map(e => e.id), ...Object.keys(state.policy).filter(k => k.startsWith("e:")).map(nameOf)])).join(", "));
+    } else if (state.undo) {
+      lines.push("Восстановить прежние настройки?", state.undo.ids.join(", "));
+      for (const [k, item] of Object.entries(state.undo.items)) lines.push(nameOf(k) + " · " + describe(item, state.now));
+    } else return;
+    if (!window.confirm(lines.join("\n"))) return;
+    root.inert = true;
+    result.textContent = "Сохранение…";
+    try {
+      const next = await fetchJson<SpeedState>("/speed-policy", {
+        method: "POST", body: JSON.stringify({ action, ids: setting ? ids : [], revision, download, upload, wan, minutes, until }),
+      });
+      showPolicy(next);
+      dl.value = ul.value = "";
+      result.textContent = "Настройки сохранены.";
+      await refreshRows();
     } catch (e) {
       result.textContent = e instanceof Error ? e.message : String(e);
     } finally {
       root.inert = false;
+      update();
     }
-  });
+  }
+  editor.onsubmit = ev => { ev.preventDefault(); void submitChange(scope.value ? "wan" : "engines"); };
+  clear.onclick = () => void submitChange("clear");
+  undo.onclick = () => void submitChange("undo");
+  async function refreshRows() {
+    try {
+      engines = await read();
+      renderTable();
+      setScope();
+    } catch {
+      notice.textContent = "Не удалось обновить список движков";
+    }
+  }
+  let checking = false;
+  let checkedAt = 0;
+  async function sync() {
+    if (!root.isConnected || !root.getClientRects().length || root.inert || checking || Date.now() - checkedAt < 5000) return;
+    checking = true;
+    checkedAt = Date.now();
+    try {
+      const next = await fetchJson<SpeedState>("/speed-policy", { cache: "no-store" });
+      if (root.inert || !root.isConnected || (state && next.revision < state.revision)) return;
+      if (state && next.revision !== state.revision) {
+        notice.textContent = "Настройки изменены в другом окне. Обновите список перед сохранением.";
+        return;
+      }
+      showPolicy(next);
+    } catch {
+      status.textContent = "Не удалось проверить применение лимитов";
+    } finally {
+      checking = false;
+    }
+  }
   update();
   void load();
   return {
-    root,
+    root, sync,
     updateSpace(stats: SessionStats) {
       for (const [id, cell] of free) {
         const e = stats.by_engine?.[id];
@@ -3338,8 +3425,8 @@ function mountLimitSections(batch: HTMLElement): HTMLElement {
   const root = el("div", { className: "limit-sections" }, [tabs]);
   const sections: [string, HTMLElement[]][] = [
     ["Скорость", [el("div", { className: "limit-hint" }, [
-      "Каждый выбранный движок получит указанный лимит. Он сохранится после перезапуска.",
-    ]), batch, mountGlobalLimitsPanel()]],
+      "Выберите движки или общий лимит WAN. В таблице указаны постоянные лимиты в КБ/с.",
+    ]), batch]],
     ["Квоты по меткам", [mountQuotasPanel()]],
     ["Сеть и соединения", [mountNetSettingsPanel(), mountAnnounceSettingsPanel(), mountUnchokeSettingsPanel(), mountPrivateMaintenancePanel()]],
   ];
@@ -11953,6 +12040,7 @@ function mountSettingsShell(root: HTMLElement): void {
   });
   const refreshStats = async () => {
     if (!statsHost.isConnected) return;
+    if (!document.hidden && activeSettingsTab === "limits") void batch?.sync();
     if (!document.hidden && activeSettingsTab === "info" && Date.now() - lastFrame >= 5000) {
       const before = current;
       const snapshot = await loadSessionStats();

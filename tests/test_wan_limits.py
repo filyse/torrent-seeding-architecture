@@ -94,3 +94,28 @@ def test_wan_limits_stamp_only_that_uplink(wan_api):
             assert engines["b2"]["upload_limit"] == 20 * 1024
             assert engines["a1"]["download_limit"] is None
             assert engines["a1"]["upload_limit"] is None
+
+
+def test_speed_policy_api(wan_api):
+    import httpx
+    import respx
+    from fastapi.testclient import TestClient
+
+    with respx.mock(assert_all_called=False) as mock:
+        for url in (B1, B2, A1):
+            mock.get(f"{url}/internal/v1/session/stats").respond(200, json={"upload_rate": 0})
+            mock.post(f"{url}/internal/v1/session/limits").respond(200, json={"ok": True})
+        with TestClient(wan_api.app) as client:
+            path = "/api/v1/speed-policy"
+            assert client.get(path).json()["revision"] == 0
+            body = dict(action="wan", revision=0, wan="wan1", ids=["b1", "b2"], upload=102400, minutes=15)
+            res = client.post(path, json=body)
+            assert res.status_code == 200
+            state = res.json()
+            assert state["policy"]["w:wan1"]["upload"]["until"] == state["history"][0]["at"] + 900
+            assert client.post(path, json=body).status_code == 409
+            assert client.post(path, json={"action": "clear", "revision": 1}).status_code == 200
+            assert client.get(path).json()["policy"]["w:wan1"] == {"base": [0, 0]}
+            restored = client.post(path, json={"action": "undo", "revision": 2}).json()
+            assert restored["policy"]["w:wan1"] == state["policy"]["w:wan1"]
+            assert client.post(path, json={"action": "undo", "revision": 3}).status_code == 409

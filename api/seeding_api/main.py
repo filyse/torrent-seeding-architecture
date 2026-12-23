@@ -13,7 +13,7 @@ from seeding_db.session import create_engine as make_async_engine
 from seeding_db.session import create_session_factory, init_models
 from sqlalchemy import text
 
-from seeding_api import audit, maintenance
+from seeding_api import audit, maintenance, speed_policy
 from seeding_api.alerts import alert_notifier_loop
 from seeding_api.arq_util import redis_settings_from_url
 from seeding_api.auth import require_auth
@@ -111,6 +111,10 @@ async def startup() -> None:
     redis_url = os.getenv("REDIS_URL")
     if redis_url:
         app.state.arq_pool = await create_pool(redis_settings_from_url(redis_url))
+    app.state.speed_policy = speed_policy.SpeedPolicy(pool, app.state.session_factory)
+    await app.state.speed_policy.load()
+    pool.speed_policy = app.state.speed_policy
+    app.state.speed_task = asyncio.create_task(app.state.speed_policy.run())
     app.state.engine_refresh_task = asyncio.create_task(_engine_refresh_loop(pool))
     app.state.alert_task = asyncio.create_task(alert_notifier_loop(app))
     app.state.runtime_snapshot_task = asyncio.create_task(
@@ -121,7 +125,7 @@ async def startup() -> None:
 
 @app.on_event("shutdown")
 async def shutdown() -> None:
-    for attr in ("engine_refresh_task", "alert_task", "runtime_snapshot_task", "ws_pollers_task"):
+    for attr in ("speed_task", "engine_refresh_task", "alert_task", "runtime_snapshot_task", "ws_pollers_task"):
         task = getattr(app.state, attr, None)
         if task is not None:
             task.cancel()
@@ -257,6 +261,7 @@ app.include_router(
     audit_router.router,
     prefix="/api/v1",
 )
+app.include_router(speed_policy.router, prefix="/api/v1")
 app.include_router(
     session_router.router,
     prefix="/api/v1",

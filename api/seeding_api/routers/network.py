@@ -17,13 +17,12 @@ from asyncio import Lock
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from seeding_db.repository import UploadSampleRepository
 from seeding_db.upload_history import UploadHistory
 
 from seeding_api import wan_links
 from seeding_api.deps import DbSession, EnginePoolDep
-from seeding_api.routers.engines import persist_and_apply_engine_limits
 from seeding_api.schemas import (
     EngineLimitsIn,
     UploadedHistoryBucket,
@@ -115,7 +114,7 @@ async def network_links(pool: EnginePoolDep):
 
 @router.post("/network/links/{wan_id}/limits", response_model=WanLimitsOut)
 async def set_wan_limits(
-    wan_id: str, body: EngineLimitsIn, session: DbSession, pool: EnginePoolDep
+    request: Request, wan_id: str, body: EngineLimitsIn, pool: EnginePoolDep
 ):
     """Одно число на каждый движок канала. Это не потолок суммы аплинка.
 
@@ -126,13 +125,10 @@ async def set_wan_limits(
     if link is None:
         raise HTTPException(status_code=404, detail=f"unknown wan_id: {wan_id}")
     buckets, _ = wan_links.assign_engines(_engine_pairs(pool), all_links)
-    applied = 0
-    saved_ids: list[str] = []
-    for engine_id in buckets[link.id]:
-        row = await persist_and_apply_engine_limits(engine_id, body, session, pool)
-        saved_ids.append(row.id)
-        if row.online:
-            applied += 1
+    saved_ids = buckets[link.id]
+    policy = request.app.state.speed_policy
+    await policy.legacy(saved_ids, body, request.state.principal.name)
+    applied = sum(eid not in policy.pending for eid in saved_ids)
     return WanLimitsOut(
         id=link.id,
         name=link.name,

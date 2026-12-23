@@ -38,6 +38,7 @@ _RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("DELETE", re.compile(r"^/auth/keys/(\d+)$"), "Удалён API-ключ #{1}"),
     ("POST", re.compile(r"^/backups$"), "Создан бэкап БД"),
     ("POST", re.compile(r"^/backups/restore$"), "Восстановление БД из бэкапа"),
+    ("POST", re.compile(r"^/speed-policy$"), "Изменены ограничения скорости"),
     ("POST", re.compile(r"^/session/limits$"), "Изменены глобальные лимиты"),
     ("POST", re.compile(r"^/network/links/([^/]+)/limits$"), "Изменены лимиты канала {1}"),
     ("POST", re.compile(r"^/torrents$"), "Добавлен торрент"),

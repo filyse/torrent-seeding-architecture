@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from seeding_db.repository import TorrentRepository
 
 from seeding_api.deps import DbSession, EnginePoolDep
@@ -14,7 +14,11 @@ async def get_session_stats(pool: EnginePoolDep):
 
 
 @router.post("/session/limits")
-async def set_session_limits(body: SessionLimitsIn, pool: EnginePoolDep):
+async def set_session_limits(request: Request, body: SessionLimitsIn, pool: EnginePoolDep):
+    policy = request.app.state.speed_policy
+    targets = [body.engine_id] if body.engine_id else [s.id for s in pool.specs]
+    if any(policy.controls(i) for i in targets):
+        raise HTTPException(409, "Для этих движков используйте таймер в разделе Лимиты")
     if body.engine_id:
         try:
             stats = await pool.client_for(body.engine_id).set_session_limits(
