@@ -9388,237 +9388,222 @@ function showLoginDialog(): void {
   userInput.focus();
 }
 
-function mountApiKeysPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["API-ключи и доступ"]));
-  const body = el("div", { className: "panel__body" });
-
-  const nameInput = el("input", { type: "text", placeholder: "Название (напр. «ноутбук»)" }) as HTMLInputElement;
-  const roleSelect = el("select", { className: "select" }) as HTMLSelectElement;
-  fillRoleSelect(roleSelect);
-  const createBtn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Создать ключ"]);
-  const list = el("div", { className: "keys-list" });
-
-  const reload = async () => {
-    try {
-      const keys = await fetchJson<
-        {
-          id: number;
-          name: string;
-          prefix: string;
-          role: Role;
-          enabled: boolean;
-          created_at: string | null;
-          last_used_at: string | null;
-        }[]
-      >("/auth/keys");
-      list.replaceChildren();
-      if (keys.length === 0) {
-        list.append(el("p", { className: "field__hint" }, ["Ключей пока нет"]));
-        return;
-      }
-      for (const k of keys) {
-        const row = el("div", { className: `key-row${k.enabled ? "" : " key-row--off"}` });
-        const meta = el("div", { className: "key-row__meta" }, [
-          el("span", { className: "key-row__name" }, [k.name || "(без названия)"]),
-          el("span", { className: "key-row__sub" }, [
-            `${k.prefix}… · ${roleName(k.role)}${k.enabled ? "" : " · выключен"}${
-              k.last_used_at ? ` · использован ${new Date(k.last_used_at).toLocaleDateString("ru-RU")}` : ""
-            }`,
-          ]),
-        ]);
-        const toggle = el("button", { type: "button", className: "btn btn--sm" }, [
-          k.enabled ? "Выключить" : "Включить",
-        ]);
-        toggle.addEventListener("click", async () => {
-          try {
-            await fetchJson(`/auth/keys/${k.id}`, {
-              method: "PATCH",
-              body: JSON.stringify({ enabled: !k.enabled }),
-            });
-            await reload();
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : String(e), true);
-          }
-        });
-        const del = el("button", { type: "button", className: "btn btn--sm btn--danger" }, ["Удалить"]);
-        del.addEventListener("click", async () => {
-          if (!window.confirm(`Удалить ключ «${k.name || k.prefix}»?`)) return;
-          try {
-            await fetchDelete(`/auth/keys/${k.id}`);
-            await reload();
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : String(e), true);
-          }
-        });
-        row.append(meta, el("div", { className: "btn-row" }, [toggle, del]));
-        list.append(row);
-      }
-    } catch (e) {
-      list.replaceChildren(el("p", { className: "field__hint" }, [e instanceof Error ? e.message : String(e)]));
-    }
-  };
-
-  createBtn.addEventListener("click", async () => {
-    createBtn.disabled = true;
-    try {
-      const res = await fetchJson<{ key: string; item: { prefix: string } }>("/auth/keys", {
-        method: "POST",
-        body: JSON.stringify({ name: nameInput.value.trim(), role: roleSelect.value }),
-      });
-      nameInput.value = "";
-      showNewKeyDialog(res.key);
-      await reload();
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : String(e), true);
-    } finally {
-      createBtn.disabled = false;
-    }
-  });
-
-  body.append(
-    el("p", { className: "field__hint" }, ["Ключ показывается один раз при создании — сохраните его."]),
-    el("div", { className: "keys-form" }, [nameInput, roleSelect, createBtn]),
-    list,
-  );
-  panel.append(body);
-  void reload();
-  return panel;
-}
-
-type UserItem = {
+type AccessItem = {
   id: number;
-  username: string;
   role: Role;
   enabled: boolean;
-  protected?: boolean;
   created_at: string | null;
-  last_login_at: string | null;
+} & ({
+  username: string;
   avatar?: string;
-};
+  protected?: boolean;
+  last_login_at: string | null;
+} | {
+  name: string;
+  prefix: string;
+  last_used_at: string | null;
+});
 
-function mountUsersPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Пользователи"]));
-  const body = el("div", { className: "panel__body" });
-
-  const nameInput = el("input", { type: "text", placeholder: "имя пользователя" }) as HTMLInputElement;
-  const passInput = el("input", { type: "password", placeholder: "пароль (мин. 6)" }) as HTMLInputElement;
-  const roleSelect = el("select", { className: "select" }) as HTMLSelectElement;
-  fillRoleSelect(roleSelect, "operator");
-  const createBtn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Добавить"]);
-  const list = el("div", { className: "keys-list" });
-
-  const reload = async () => {
-    try {
-      const users = await fetchJson<UserItem[]>("/auth/users");
-      list.replaceChildren();
-      if (users.length === 0) {
-        list.append(el("p", { className: "field__hint" }, ["Пользователей пока нет"]));
-        return;
-      }
-      for (const u of users) {
-        const row = el("div", { className: `key-row${u.enabled ? "" : " key-row--off"}` });
-        const meta = el("div", { className: "key-row__meta" }, [
-          el("span", { className: "key-row__name" }, [
-            u.username,
-            u.protected ? el("span", { className: "key-row__tag" }, ["основной"]) : "",
-          ]),
-          el("span", { className: "key-row__sub" }, [
-            `${roleName(u.role)}${u.enabled ? "" : " · выключен"}${
-              u.last_login_at ? ` · вход ${new Date(u.last_login_at).toLocaleDateString("ru-RU")}` : ""
-            }`,
-          ]),
-        ]);
-        const roleControl: HTMLElement = u.protected
-          ? el("span", { className: "role-static" }, [roleName("admin")])
-          : (() => {
-              const roleSel = el("select", { className: "select select--sm" }) as HTMLSelectElement;
-              fillRoleSelect(roleSel, u.role);
-              roleSel.addEventListener("change", async () => {
-                try {
-                  await fetchJson(`/auth/users/${u.id}`, {
-                    method: "PATCH",
-                    body: JSON.stringify({ role: roleSel.value }),
-                  });
-                  await reload();
-                } catch (e) {
-                  showToast(e instanceof Error ? e.message : String(e), true);
-                }
-              });
-              return roleSel;
-            })();
-        const pwBtn = el("button", { type: "button", className: "btn btn--sm" }, ["Пароль"]);
-        pwBtn.addEventListener("click", () => {
-          openPasswordDialog({ kind: "reset", userId: u.id, username: u.username });
-        });
-        const toggle = el("button", { type: "button", className: "btn btn--sm" }, [
-          u.enabled ? "Выключить" : "Включить",
-        ]);
-        toggle.addEventListener("click", async () => {
-          try {
-            await fetchJson(`/auth/users/${u.id}`, {
-              method: "PATCH",
-              body: JSON.stringify({ enabled: !u.enabled }),
-            });
-            await reload();
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : String(e), true);
-          }
-        });
-        const del = el("button", { type: "button", className: "btn btn--sm btn--danger" }, ["Удалить"]);
-        del.addEventListener("click", async () => {
-          if (!window.confirm(`Удалить пользователя «${u.username}»?`)) return;
-          try {
-            await fetchDelete(`/auth/users/${u.id}`);
-            await reload();
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : String(e), true);
-          }
-        });
-        const actions = u.protected ? [roleControl, pwBtn] : [roleControl, pwBtn, toggle, del];
-        const av = avatarNode(u.avatar ?? "", u.username, 32);
-        av.setAttribute("aria-hidden", "true");
-        const who = el("div", { className: "key-row__who" }, [av, meta]);
-        row.append(who, el("div", { className: "btn-row" }, actions));
-        list.append(row);
-      }
-    } catch (e) {
-      list.replaceChildren(el("p", { className: "field__hint" }, [e instanceof Error ? e.message : String(e)]));
-    }
+function mountAccessInspector(): HTMLElement {
+  type Kind = "users" | "keys";
+  const records: Record<Kind, AccessItem[]> = { users: [], keys: [] };
+  const selected: Record<Kind, number | undefined> = { users: undefined, keys: undefined };
+  const errors: Partial<Record<Kind, string>> = {};
+  let active: Kind = "users";
+  let creating = false;
+  let busy = false;
+  const button = (label: string, run: () => void, style = "") => {
+    const btn = el("button", { type: "button", className: "btn btn--sm " + style }, [label]) as HTMLButtonElement;
+    btn.addEventListener("click", run);
+    return btn;
   };
-
-  createBtn.addEventListener("click", async () => {
-    const u = nameInput.value.trim();
-    const p = passInput.value;
-    if (!u || p.length < 6) {
-      showToast("Имя и пароль (мин. 6) обязательны", true);
-      return;
-    }
-    createBtn.disabled = true;
+  const tabs = el("div", { className: "access-tabs" });
+  const list = el("div", { className: "access-list" });
+  const detail = el("section", { className: "panel access-detail" });
+  const panel = el("div", { className: "access-inspector" }, [
+    el("div", { className: "access-tools" }, [
+      button("+ Пользователь", () => choose("users", true), "btn--primary"),
+      button("+ Ключ API", () => choose("keys", true)),
+    ]),
+    el("aside", { className: "panel access-directory" }, [tabs, list]), detail,
+  ]);
+  function choose(kind: Kind, add = false) {
+    if (busy) return;
+    active = kind;
+    creating = add;
+    paint();
+    if (add) detail.querySelector("input")?.focus();
+    if (add && window.innerWidth <= 800) detail.scrollIntoView({ block: "nearest" });
+  }
+  const identity = (item: AccessItem) => {
+    const user = "username" in item;
+    const mark = user ? avatarNode(item.avatar ?? "", item.username, 36) : icon("key");
+    return el("span", { className: "access-identity" }, [
+      mark, el("span", {}, [
+        el("strong", {}, [user ? item.username : item.name || "(без названия)"]),
+        ...(user && item.protected ? [el("span", { className: "key-row__tag" }, ["основной"])] : []),
+        el("small", {}, [(user ? roleName(item.role) : item.prefix + "…") + (item.enabled ? "" : " · выключен")]),
+      ]),
+    ]);
+  };
+  async function load(kind: Kind) {
     try {
-      await fetchJson("/auth/users", {
-        method: "POST",
-        body: JSON.stringify({ username: u, password: p, role: roleSelect.value }),
-      });
-      nameInput.value = "";
-      passInput.value = "";
-      showToast("Пользователь добавлен");
-      await reload();
+      records[kind] = await fetchJson<AccessItem[]>("/auth/" + kind);
+      delete errors[kind];
+    } catch (e) {
+      errors[kind] = e instanceof Error ? e.message : String(e);
+    }
+  }
+  async function write(run: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    panel.inert = true;
+    try {
+      await run();
+      creating = false;
+      await load(active);
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), true);
     } finally {
-      createBtn.disabled = false;
+      busy = false;
+      panel.inert = false;
+      if (!creating) paint();
     }
+  }
+  function createForm() {
+    const user = active === "users";
+    const form = el("form", { className: "access-form" });
+    const name = el("input", { type: "text", autocomplete: "off" }) as HTMLInputElement;
+    const pass = el("input", { type: "password", autocomplete: "new-password" }) as HTMLInputElement;
+    const role = el("select", { className: "select" }) as HTMLSelectElement;
+    fillRoleSelect(role, user ? "operator" : "viewer");
+    const field = (title: string, input: HTMLElement) => el("label", {}, [title, input]);
+    form.append(field(user ? "Имя пользователя" : "Название ключа", name));
+    if (user) form.append(field("Пароль (минимум 6 символов)", pass));
+    else form.append(el("small", {}, ["Ключ показывается один раз при создании — сохраните его."]));
+    form.append(field("Роль", role), el("div", { className: "access-actions" }, [
+      el("button", { type: "submit", className: "btn btn--sm btn--primary" }, [user ? "Добавить" : "Создать ключ"]),
+      button("Отмена", () => choose(active)),
+    ]));
+    form.addEventListener("submit", ev => {
+      ev.preventDefault();
+      const value = name.value.trim();
+      if (user && (!value || pass.value.length < 6)) {
+        showToast("Имя и пароль (мин. 6) обязательны", true);
+        return;
+      }
+      void write(async () => {
+        if (user) {
+          const item = await fetchJson<AccessItem>("/auth/users", {
+            method: "POST", body: JSON.stringify({ username: value, password: pass.value, role: role.value }),
+          });
+          selected.users = item.id;
+          pass.value = "";
+          showToast("Пользователь добавлен");
+        } else {
+          const res = await fetchJson<{ key: string; item: AccessItem }>("/auth/keys", {
+            method: "POST", body: JSON.stringify({ name: value, role: role.value }),
+          });
+          selected.keys = res.item.id;
+          showNewKeyDialog(res.key);
+        }
+      });
+    });
+    detail.append(el("h2", {}, [user ? "Добавить пользователя" : "Создать ключ API"]), form);
+  }
+  function inspect(item: AccessItem) {
+    const user = "username" in item;
+    const protectedUser = user && item.protected;
+    const path = "/auth/" + active + "/" + item.id;
+    const patch = (data: object) => write(async () => {
+      await fetchJson(path, { method: "PATCH", body: JSON.stringify(data) });
+    });
+    const row = (title: string, value: string | HTMLElement) =>
+      el("div", { className: "access-fact" }, [el("span", {}, [title]), value]);
+    const when = (date: string | null) => date ? new Date(date).toLocaleString("ru-RU") : "—";
+    const actions = el("div", { className: "access-actions" });
+    let role: string | HTMLElement = roleName(item.role);
+    if (user) {
+      if (!protectedUser) {
+        const select = el("select", { className: "select select--sm", "aria-label": "Роль" }) as HTMLSelectElement;
+        for (const r of ROLE_VALUES) select.append(el("option", { value: r }, [roleName(r)]));
+        select.value = item.role;
+        select.addEventListener("change", () => void patch({ role: select.value }));
+        role = select;
+      }
+      actions.append(button("Сменить пароль", () => openPasswordDialog({
+        kind: "reset", userId: item.id, username: item.username,
+      })));
+    }
+    detail.append(el("h2", {}, ["Параметры доступа"]), identity(item),
+      row("Состояние", el("strong", { className: item.enabled ? "access-on" : "access-off" },
+        [item.enabled ? "Включён" : "Выключен"])),
+      row("Создан", when(item.created_at)),
+      row(user ? "Последний вход" : "Последнее использование", when(user ? item.last_login_at : item.last_used_at)),
+      row("Роль", role),
+      row("Доступ", item.enabled ? ROLE_LABEL[item.role].split("(")[1]?.replace(")", "") || roleName(item.role) : "Закрыт"),
+    );
+    if (protectedUser) {
+      detail.append(el("p", { className: "field__hint" }, ["Основная учётная запись защищена от смены роли, отключения и удаления."]));
+    } else {
+      actions.append(button(item.enabled ? "Выключить" : "Включить", () => void patch({ enabled: !item.enabled })),
+        button("Удалить", () => {
+          const target = user ? "пользователя «" + item.username : "ключ «" + (item.name || item.prefix);
+          if (window.confirm("Удалить " + target + "»?")) void write(async () => { await fetchDelete(path); });
+        }, "btn--danger"));
+    }
+    detail.append(actions);
+  }
+  function paint() {
+    tabs.replaceChildren();
+    for (const k of ["users", "keys"] as const) {
+      const title = k === "users" ? "Учётные записи" : "Ключи API";
+      const tab = button(title + (errors[k] ? "" : " · " + records[k].length), () => choose(k));
+      tab.setAttribute("aria-pressed", String(active === k));
+      tabs.append(tab);
+    }
+    list.replaceChildren();
+    detail.replaceChildren();
+    if (errors[active]) {
+      list.append(el("p", { className: "field__hint" }, [errors[active]!]),
+        button("Повторить", async () => {
+          panel.inert = true;
+          await load(active);
+          panel.inert = false;
+          paint();
+        }));
+      return;
+    }
+    const items = records[active];
+    const current = items.find(x => x.id === selected[active]) ?? items[0];
+    selected[active] = current?.id;
+    for (const item of items) {
+      const pick = el("button", {
+        type: "button", className: "access-pick", "aria-pressed": String(!creating && item === current),
+      }, [identity(item), icon("chevron-right")]);
+      pick.addEventListener("click", () => {
+        selected[active] = item.id;
+        choose(active);
+        if (window.innerWidth <= 800) detail.scrollIntoView({ block: "nearest" });
+      });
+      list.append(pick);
+    }
+    const picked = list.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (picked) {
+      const offset = picked.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      if (offset < 0 || offset + picked.offsetHeight > list.clientHeight) list.scrollTop += offset;
+    }
+    if (creating) createForm();
+    else if (current) inspect(current);
+    else detail.append(el("p", {}, [active === "users" ? "Пользователей пока нет" : "Ключей пока нет"]),
+      button(active === "users" ? "Добавить пользователя" : "Создать ключ", () => choose(active, true)));
+  }
+  list.textContent = "Загрузка…";
+  panel.inert = true;
+  void Promise.all([load("users"), load("keys")]).then(() => {
+    panel.inert = false;
+    paint();
   });
-
-  body.append(
-    el("p", { className: "field__hint" }, ["Вход по имени и паролю. Роль можно менять в списке."]),
-    el("div", { className: "keys-form" }, [nameInput, passInput, roleSelect, createBtn]),
-    list,
-  );
-  panel.append(body);
-  void reload();
   return panel;
 }
 
@@ -11853,7 +11838,7 @@ function mountSettingsShell(root: HTMLElement): void {
       id: "users",
       label: "Пользователи",
       visible: isAdmin(),
-      panels: () => [mountUsersPanel(), mountApiKeysPanel()],
+      panels: () => [mountAccessInspector()],
     },
     {
       id: "limits",
