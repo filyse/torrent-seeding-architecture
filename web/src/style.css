@@ -5970,6 +5970,7 @@ body:has(.login-overlay) {
   box-sizing: border-box;
   width: 0;
   min-width: 0;
+  max-width: 0;
   overflow: hidden;
   pointer-events: none;
   opacity: 0;
@@ -5994,36 +5995,13 @@ body:has(.login-overlay) {
 }
 .stats-dock .tray-toggle__val {
   font-size: 0.78rem;
-  flex: none;
-  min-width: 5ch;
+  min-width: 6ch;
 }
 .stats-dock .tray:is([data-kind="size"], [data-kind="uploaded"]) .tray-toggle__val {
-  min-width: 8.5ch;
-}
-.stats-dock .tray:is([data-kind="dl"], [data-kind="ul"]) .tray-toggle__val {
   min-width: 9.5ch;
 }
-.dock-digit {
-  display: inline-block;
-  vertical-align: top;
-  overflow: hidden;
-  line-height: inherit;
-}
-.dock-digit > span {
-  position: relative;
-  display: block;
-  animation: dock-digit-roll 650ms cubic-bezier(.22,.62,.32,1);
-}
-.dock-digit > span::before {
-  content: attr(data-reel);
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  white-space: pre;
-}
-@keyframes dock-digit-roll {
-  from { transform: translateY(var(--travel)); }
-  to { transform: translateY(0); }
+.stats-dock .tray:is([data-kind="dl"], [data-kind="ul"]) .tray-toggle__val {
+  min-width: 10.5ch;
 }
 .stats-dock .app-header__meta {
   position: relative;
@@ -7782,7 +7760,6 @@ html.kbd-nav :is(body[data-view="settings"], body[data-view="cabinet"]) #app .se
     background: var(--surface-2);
   }
   .stats-dock .tray-toggle__val {
-    flex: 0 1 auto;
     min-width: 0 !important;
     text-overflow: ellipsis;
   }
