@@ -10313,20 +10313,6 @@ function mountBackupsPanel(): HTMLElement {
     );
 
     const meta = data.engine_meta;
-    if (meta) {
-      const metaText =
-        meta.latest_at == null || meta.age_hours == null
-          ? "Состояние движков: архивов ещё нет"
-          : `Состояние движков: ${meta.engines.length} шт., свежесть ${fmtAge(meta.age_hours)}`;
-      rows.push(
-        el(
-          "div",
-          { className: `backup-status__row${meta.stale ? " backup-status__row--warn" : ""}` },
-          [el("span", { className: "backup-status__dot" }), el("span", {}, [metaText])],
-        ),
-      );
-    }
-
     if (dbStale || meta?.stale) {
       rows.push(
         el("div", { className: "backup-status__note" }, [
@@ -10350,8 +10336,17 @@ function mountBackupsPanel(): HTMLElement {
       renderStatus(data);
       hint.textContent = `Каталог: ${data.dir} · копий: ${data.items.length}`;
       list.replaceChildren();
+      const meta = data.engine_meta;
+      const archiveText = !meta?.available ? "Нет данных" :
+        meta.latest_at == null || meta.age_hours == null ? "Архивов пока нет" :
+        `Движков: ${meta.engines.length} · Последний архив ${fmtAge(meta.age_hours)}`;
+      const archives = el("div", { className: "backup-archives" }, [
+        el("strong", {}, ["Архивы движков"]),
+        el("span", { className: meta?.stale ? "backup-status__row--warn" : "" }, [archiveText]),
+      ]);
+      const card = el("div", { className: "backup-card" }, [archives]);
       if (data.items.length === 0) {
-        list.append(el("p", { className: "field__hint" }, ["Пока нет ни одной копии"]));
+        list.append(el("p", { className: "field__hint" }, ["Пока нет ни одной копии"]), card);
         return;
       }
       const days = new Map<string, BackupItem[]>();
@@ -10372,22 +10367,23 @@ function mountBackupsPanel(): HTMLElement {
       }, { passive: false });
       const detail = el("div", { className: "ops-detail" });
       const fileRow = el("div");
-      list.append(timeline, detail);
+      card.prepend(detail);
+      list.append(timeline, card);
       const showFile = (b: BackupItem) => {
 
         const row = el("div", { className: "key-row" });
-        const when = new Date(b.created_at).toLocaleString("ru-RU");
-        row.append(
-          el("div", { className: "key-row__meta" }, [
-            el("span", { className: "key-row__name" }, [b.filename]),
-            el("span", { className: "key-row__sub" }, [`${when} · ${fmtBytes(b.size)}`]),
-          ]),
-        );
+        const date = new Date(b.created_at);
+        const when = date.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })
+          + " · " + date.toLocaleTimeString("ru-RU");
+        row.append(el("div", { className: "key-row__meta" }, [
+          el("strong", {}, [when]),
+          el("span", { className: "field__hint" }, [`${b.filename} · ${fmtBytes(b.size)}`]),
+        ]));
         const dlBtn = el("button", { type: "button", className: "btn btn--sm" }, ["Скачать"]);
         dlBtn.addEventListener("click", () => void doDownload(b, dlBtn));
-        const restoreBtn = el("button", { type: "button", className: "btn btn--sm btn--danger" }, ["Восстановить"]);
+        const restoreBtn = el("button", { type: "button", className: "btn btn--sm" }, ["Восстановить БД"]);
         restoreBtn.addEventListener("click", () => void doRestore(b, restoreBtn));
-        const delBtn = el("button", { type: "button", className: "btn btn--sm btn--danger" }, ["Удалить"]);
+        const delBtn = el("button", { type: "button", className: "btn btn--sm backup-delete" }, ["Удалить"]);
         delBtn.addEventListener("click", () => void doDelete(b, delBtn));
         row.append(el("div", { className: "btn-row" }, [dlBtn, restoreBtn, delBtn]));
         fileRow.replaceChildren(row);

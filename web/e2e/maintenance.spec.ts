@@ -20,7 +20,8 @@ test("maintenance groups, search, dialogs and backup selection", async ({ page }
         ({ service, state: "running", status: "Up" })) },
       "/engines/registry": "a1 a2 a3 b1 b2 b3 b4 b5 b6 c1".split(" ").map(id =>
         ({ id, url: "https://example.org", enabled: true, in_pool: true, stale: id === "b3", source: "static" })),
-      "/backups": { available: true, dir: "/backup", age_hours: 2, items },
+      "/backups": { available: true, dir: "/backup", age_hours: 2, items,
+        engine_meta: { available: true, engines: [ { engine_id: "a1" } ], latest_at: items[0].created_at, age_hours: 3 } },
     };
     await route.fulfill({ json: data[new URL(req.url()).pathname.slice(7)] ?? [] });
   });
@@ -30,6 +31,8 @@ test("maintenance groups, search, dialogs and backup selection", async ({ page }
   await expect(page.locator(".ops-group")).toHaveCount(3);
   await expect(page.locator(".ops-detail")).toContainText("db-15.dump");
   await expect(page.locator(".ops-timeline [aria-pressed=true]")).toBeInViewport({ ratio: 0.98 });
+  await expect(page.locator(".backup-archives")).toContainText("3 ч назад");
+  await expect(page.locator(".ops-detail strong")).toContainText("24 декабря");
   const strip = page.locator(".ops-timeline");
   const offset = () => strip.evaluate(node => node.scrollLeft);
   const end = await offset();
