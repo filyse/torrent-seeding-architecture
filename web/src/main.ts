@@ -1583,6 +1583,11 @@ function fillRoleSelect(sel: HTMLSelectElement, selected?: string): void {
 const profileHosts = new Set<HTMLElement>();
 
 function refreshAllProfiles(): void {
+  if (currentMe) {
+    for (const node of document.querySelectorAll<HTMLElement>(".cabinet-who .pf-av")) {
+      node.replaceWith(avatarNode(currentMe.avatar ?? "", currentMe.name, 44));
+    }
+  }
   for (const h of [...profileHosts]) {
     if (h.isConnected) paintProfile(h);
     else profileHosts.delete(h);
@@ -11307,6 +11312,8 @@ function cabinetSeg<T extends string>(
 }
 
 function cabinetPrefRow(label: string, control: HTMLElement): HTMLElement {
+  const field = control.matches("select, input, [role=group]") ? control : control.querySelector("input, select");
+  field?.setAttribute("aria-label", label);
   return el("div", { className: "cabinet-pref" }, [
     el("span", { className: "cabinet-pref__label" }, [label]),
     el("div", { className: "cabinet-pref__control" }, [control]),
@@ -11358,15 +11365,14 @@ function cabinetCatalogKeyGroup(me: MeOut): HTMLElement {
     el("div", { className: "cabinet-key__row" }, [input, save, clear]),
     status,
   ]);
-  return cabinetPrefGroup("Каталог", "Свой ключ RuDub. Им заливаются торренты, которые создаёте вы.", [
+  return cabinetPrefGroup("", null, [
     cabinetPrefRow("Ключ", control),
   ]);
 }
 
 function cabinetPrefGroup(title: string, hint: string | null, rows: HTMLElement[]): HTMLElement {
-  const box = el("section", { className: "cabinet-pref-group" }, [
-    el("h3", { className: "cabinet-pref-group__title" }, [title]),
-  ]);
+  const box = el("section", { className: "cabinet-pref-group" });
+  if (title) box.append(el("h3", { className: "cabinet-pref-group__title" }, [title]));
   if (hint) box.append(el("p", { className: "cabinet-pref-group__hint" }, [hint]));
   box.append(el("div", { className: "cabinet-pref-list" }, rows));
   return box;
@@ -11379,52 +11385,51 @@ function cabinetFact(value: string, label: string): HTMLElement {
   ]);
 }
 
+function cabinetPreview(): HTMLElement {
+  const examples: [string, string, number][] = [
+    ["Northern Lights", "a1", 23.6], ["The Long Road", "b3", 13.9], ["Beyond the Bay", "c1", 8.2],
+  ];
+  return el("div", { className: "cabinet-preview", "data-preset": currentViewPreset() },
+    examples.map(([name, engine, size]) => el("div", { className: "cabinet-example" }, [
+      el("span", {}, [name]),
+      el("span", { className: "cabinet-sub" }, [engine + " · " + size + " GB"]),
+      el("span", { className: "cabinet-meter" }, ["100%"]),
+    ])));
+}
+
 function mountCabinetShell(root: HTMLElement): void {
   const me = currentMe;
-  const back = navLink("← Назад к списку", () => setHashList());
-  const header = el("header", { className: "app-header" }, [
+  if (!me) return;
+  const header = el("header", { className: "cabinet-top" }, [
+    el("strong", {}, [brandMark(), "RelaySeed"]),
+    navLink("К списку раздач", () => setHashList()),
+  ]);
+  const identity = () => el("div", { className: "cabinet-who" }, [
+    avatarNode(me.avatar ?? "", me.name, 44),
     el("div", {}, [
-      el("h1", {}, ["Кабинет"]),
-      el("p", { className: "field__hint" }, ["Я, привычки этого браузера и этот вход"]),
+      el("div", { className: "cabinet-who__name" }, [me.name]),
+      el("div", { className: "cabinet-sub" }, [ROLE_SHORT[me.role]]),
     ]),
   ]);
-
-  const profile = el("section", { className: "panel" });
-  profile.append(el("div", { className: "panel__head" }, ["Профиль"]));
-  const profileBody = el("div", { className: "panel__body" });
-  if (me) {
-    const who = el("div", { className: "cabinet-who" }, [
-      avatarNode(me.avatar ?? "", me.name, 56),
-      el("div", {}, [
-        el("div", { className: "cabinet-who__name" }, [me.name || "—"]),
-        el("div", { className: "field__hint" }, [ROLE_LABEL[(me.role ?? "viewer") as Role]]),
-      ]),
-    ]);
-    const actions = el("div", { className: "btn-row cabinet-who__actions" });
-    const avaBtn = el("button", { type: "button", className: "btn" }, ["Сменить аватар"]);
-    avaBtn.addEventListener("click", () => openAvatarPicker());
-    actions.append(avaBtn);
-    if (me.source === "session") {
-      const pwBtn = el("button", { type: "button", className: "btn" }, ["Сменить пароль"]);
-      pwBtn.addEventListener("click", () => openPasswordDialog({ kind: "self" }));
-      actions.append(pwBtn);
-    }
-    const switchBtn = el("button", { type: "button", className: "btn" }, ["Сменить аккаунт"]);
-    switchBtn.addEventListener("click", () => showLoginDialog());
-    const outBtn = el("button", { type: "button", className: "btn btn--danger" }, ["Выйти"]);
-    outBtn.addEventListener("click", () => void doLogout());
-    actions.append(switchBtn, outBtn);
-    profileBody.append(who, actions);
-  }
-  profile.append(profileBody);
-
-  const prefs = el("section", { className: "panel" });
-  prefs.append(el("div", { className: "panel__head" }, ["Как мне удобно"]));
-  const prefsBody = el("div", { className: "panel__body cabinet-prefs" });
+  const action = (text: string, run: () => void, danger = false) => {
+    const btn = el("button", { type: "button", className: danger ? "btn btn--danger" : "btn" }, [text]);
+    btn.addEventListener("click", run);
+    return btn;
+  };
+  const profile = cabinetPrefGroup("", null, [
+    cabinetPrefRow("Учётная запись", action("Сменить аккаунт", () => showLoginDialog())),
+    cabinetPrefRow("Текущий сеанс", action("Выйти", () => void doLogout(), true)),
+  ]);
+  const profileWho = el("div", { className: "cabinet-identity" }, [identity()]);
+  if (me.source === "session") profileWho.append(action("Сменить аватар", () => openAvatarPicker()));
+  const preview = cabinetPreview();
+  const prefsBody = el("div", { className: "cabinet-prefs" });
+  const listPrefs = el("div", { className: "cabinet-prefs" });
   const openLabelSelect = el("select", { className: "select" }) as HTMLSelectElement;
   openLabelSelect.append(el("option", { value: "" }, ["Все метки"]));
   const openEngineSelect = el("select", { className: "select" }) as HTMLSelectElement;
   openEngineSelect.append(el("option", { value: "" }, ["Все движки"]));
+  openLabelSelect.disabled = openEngineSelect.disabled = true;
   const rememberOpen = (): void => {
     lsSet("ui.openLabel", openLabelSelect.value);
     lsSet("ui.openEngine", openEngineSelect.value);
@@ -11456,11 +11461,12 @@ function mountCabinetShell(root: HTMLElement): void {
       openEngineSelect.append(el("option", { value: savedEngine }, [savedEngine]));
     }
     openEngineSelect.value = savedEngine;
+    openLabelSelect.disabled = openEngineSelect.disabled = false;
   })();
   const labelCombo = createLabelCombo({ storageKey: "ui.addLabel" });
   void labelCombo.refresh();
   prefsBody.append(
-    cabinetPrefGroup("Вид", null, [
+    cabinetPrefGroup("", null, [
       cabinetPrefRow(
         "Тема",
         cabinetSeg(
@@ -11483,7 +11489,10 @@ function mountCabinetShell(root: HTMLElement): void {
             { id: "table", label: "Таблица" },
           ],
           currentViewPreset(),
-          (id) => applyViewPreset(id),
+          (id) => {
+            applyViewPreset(id);
+            preview.dataset.preset = id;
+          },
         ),
       ),
       cabinetPrefRow(
@@ -11507,27 +11516,29 @@ function mountCabinetShell(root: HTMLElement): void {
         ),
       ),
     ]),
-    cabinetPrefGroup(
-      "Открывать список",
-      "С этих фильтров начинается список. «Сбросить всё» возвращает сюда.",
-      [cabinetPrefRow("Метка", openLabelSelect), cabinetPrefRow("Движок", openEngineSelect)],
-    ),
-    cabinetPrefGroup("При добавлении", "Какая метка подставляется в новое окно добавления.", [
-      cabinetPrefRow("Метка", labelCombo.control),
-    ]),
-    ...(me?.source === "session" ? [cabinetCatalogKeyGroup(me)] : []),
+    el("h3", { className: "cabinet-pref-group__title" }, ["Пример отображения"]),
+    preview,
   );
-  prefs.append(prefsBody);
+  listPrefs.append(
+    cabinetPrefGroup("При открытии списка", "К этим фильтрам возвращает кнопка «Сбросить всё».", [
+      cabinetPrefRow("Метка", openLabelSelect), cabinetPrefRow("Движок", openEngineSelect),
+    ]),
+    cabinetPrefGroup("При добавлении раздачи", null, [
+      cabinetPrefRow("Метка по умолчанию", labelCombo.control),
+    ]),
+  );
 
   const facts = el("section", { className: "panel" });
-  facts.append(el("div", { className: "panel__head" }, ["Этот вход"]));
   const factsBody = el("div", { className: "panel__body cabinet-facts" });
   factsBody.append(
     cabinetFact(loginSourceLabel(me?.source), "Как вошли"),
     cabinetFact(fmtCabinetWhen(me?.last_login_at), "Последний вход"),
-    cabinetFact(me?.source === "session" ? fmtCabinetWhen(me.expires_at) : "—", "Этот браузер до"),
+    cabinetFact(me.source === "session" ? fmtCabinetWhen(me.expires_at) : "—", "Сеанс действует до"),
   );
   facts.append(factsBody);
+  if (me.source === "session") {
+    factsBody.after(cabinetPrefRow("Пароль", action("Сменить пароль", () => openPasswordDialog({ kind: "self" }))));
+  }
 
   const sessions = el("section", { className: "panel" });
   sessions.append(el("div", { className: "panel__head" }, ["Сессии"]));
@@ -11537,8 +11548,9 @@ function mountCabinetShell(root: HTMLElement): void {
   const revokeOthers = el(
     "button",
     { type: "button", className: "btn btn--sm btn--danger" },
-    ["Выйти на всех, кроме этого"],
+    ["Завершить остальные сеансы"],
   ) as HTMLButtonElement;
+  revokeOthers.hidden = true;
   sessionsBody.append(sessionsHint, sessionsList, revokeOthers);
   sessions.append(sessionsBody);
   if (me?.source !== "session") {
@@ -11547,7 +11559,7 @@ function mountCabinetShell(root: HTMLElement): void {
 
   const paintSessions = (rows: SessionOut[]) => {
     sessionsHint.textContent = rows.length
-      ? "Браузер и адрес не пишем — только даты. Текущую гасите через «Выйти»."
+      ? "Чтобы завершить текущий сеанс, выберите «Выйти» в профиле."
       : "Других сессий нет.";
     sessionsList.replaceChildren();
     for (const row of rows) {
@@ -11606,7 +11618,7 @@ function mountCabinetShell(root: HTMLElement): void {
   });
 
   const audit = el("section", { className: "panel" });
-  audit.append(el("div", { className: "panel__head" }, ["Мои последние действия"]));
+
   const auditBody = el("div", { className: "panel__body" });
   const auditHint = el("p", { className: "field__hint" }, ["Загрузка…"]);
   const auditList = el("div", { className: "audit-list" });
@@ -11616,7 +11628,7 @@ function mountCabinetShell(root: HTMLElement): void {
   const loadAudit = async () => {
     try {
       const rows = await fetchJson<AuditItem[]>("/auth/me/audit?limit=20");
-      auditHint.textContent = rows.length ? "Только ваши строки, не весь журнал." : "Пока пусто.";
+      auditHint.textContent = rows.length ? "" : "Пока нет действий.";
       auditList.replaceChildren();
       for (const r of rows) {
         auditList.append(
@@ -11636,7 +11648,41 @@ function mountCabinetShell(root: HTMLElement): void {
     }
   };
 
-  root.append(back, header, profile, prefs, facts, sessions, audit);
+  const nav = el("nav", { className: "cabinet-nav", "aria-label": "Разделы кабинета" });
+  const content = el("div", { className: "cabinet-content" });
+  const sections: { button: HTMLButtonElement; page: HTMLElement }[] = [];
+  const show = (index: number) => {
+    closeActiveCselect?.();
+    sections.forEach(({ button, page }, i) => {
+      page.hidden = i !== index;
+      if (i === index) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    refreshSmoothScroll();
+  };
+  const add = (symbol: string, title: string, hint: string, ...blocks: HTMLElement[]) => {
+    const index = sections.length;
+    const id = "cabinet-section-" + index;
+    const button = el("button", { type: "button", "aria-controls": id }, [icon(symbol), title]);
+    const page = el("section", { id, "aria-label": title }, [
+      el("h2", {}, [title]), el("p", { className: "cabinet-sub" }, [hint]), ...blocks,
+    ]);
+    button.addEventListener("click", () => show(index));
+    sections.push({ button, page });
+    nav.append(button);
+    content.append(page);
+  };
+  add("table", "Интерфейс", "Эти настройки сохраняются в текущем браузере.", prefsBody);
+  add("list", "Список раздач", "Выберите фильтры и метку по умолчанию для этого браузера.", listPrefs);
+  add("user", "Профиль", ROLE_LABEL[me.role], profileWho, profile);
+  add("key", "Безопасность", "Данные входа в учётную запись.", facts, sessions);
+  if (me.source === "session") {
+    add("folder", "Каталог RuDub", "Личный ключ для публикации созданных вами торрентов.", cabinetCatalogKeyGroup(me));
+  }
+  add("clock", "История действий", "Последние 20 действий вашей учётной записи.", audit);
+  root.append(header, el("h1", { className: "cabinet-title" }, ["Кабинет"]),
+    el("div", { className: "cabinet-layout" }, [el("aside", {}, [identity(), nav]), content]));
+  show(0);
   void loadSessions();
   void loadAudit();
 }
