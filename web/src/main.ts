@@ -368,7 +368,7 @@ type HealthComponent = {
   meta?: Record<string, unknown> | null;
 };
 type HealthFull = {
-  status: HealthStatus;
+  status: HealthStatus | "degraded";
   generated_at: string;
   summary: { engines_ok: number; engines_total: number };
   components: HealthComponent[];
@@ -8603,16 +8603,35 @@ function mountHealthPanel(enginePanel: HTMLElement): HTMLElement {
 
   const paint = (data: HealthFull) => {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.component : null;
-    banner.className = `health-banner health-banner--${data.status}`;
+    const core = data.components.filter(c => c.kind === "core");
+    const engines = data.components.filter(c => c.kind === "engine");
+    const overall = data.status === "degraded" ? "warn" : data.status;
+    const issue = engines.find(c => c.status === "down") ?? engines.find(c => c.status === "warn");
+    const label = issue && core.every(c => c.status === "ok")
+      ? issue.name + (issue.status === "down" ? " недоступен" : " · предупреждение")
+      : HEALTH_OVERALL_LABEL[overall];
+    const track = el("span", { className: "engine-track" });
+    for (const c of engines) {
+      const title = [c.name, HEALTH_STATUS_LABEL[c.status], c.detail].filter(Boolean).join(" · ");
+      track.append(el("span", {
+        className: "engine-track__mark engine-track__mark--" + c.status,
+        title, role: "img", "aria-label": title,
+      }));
+    }
+    // Движок может отвечать на health, но иметь предупреждение по BT-порту.
+    const online = engines.filter(c => c.status === "ok" || (c.status === "warn" && c.latency_ms != null)).length;
+    banner.className = "health-banner health-banner--" + overall;
     banner.replaceChildren(
-      el("span", { className: `health-dot health-dot--${data.status}` }),
-      el("span", { className: "health-banner__text" }, [HEALTH_OVERALL_LABEL[data.status]]),
-      el("span", { className: "health-banner__count" }, [
-        `${data.summary.engines_ok}/${data.summary.engines_total} движков онлайн`,
+      el("span", { className: "health-banner__text" }, [
+        el("span", { className: "health-dot health-dot--" + overall }), label,
+      ]),
+      el("span", { className: "health-banner__engines" }, [
+        track,
+        el("span", { className: "health-banner__count" }, [
+          el("strong", {}, [online + "/" + engines.length]), " движков онлайн",
+        ]),
       ]),
     );
-    const core = data.components.filter((c) => c.kind === "core");
-    const engines = data.components.filter((c) => c.kind === "engine");
     const webComp: HealthComponent = {
       id: "web",
       name: "Веб-интерфейс",

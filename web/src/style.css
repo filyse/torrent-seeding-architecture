@@ -2573,7 +2573,6 @@ body[data-view="settings"] #app { max-width: 82rem; }
   grid-template-columns: minmax(0, 1.85fr) minmax(18rem, 1fr);
   gap: 1rem;
 }
-.info-pane .health-banner { flex-wrap: wrap; }
 .info-pane .health-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .info-pane .health-card { box-shadow: none; }
 .info-pane .health-card__shell, .overview-dialog__summary > div {
@@ -4577,36 +4576,31 @@ body[data-view="settings"] #app { max-width: 82rem; }
   50% { opacity: 0.5; }
 }
 
-.health-banner {
+.health-banner, .health-banner__engines, .health-banner__text, .engine-track {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.7rem 0.9rem;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  margin-bottom: 0.9rem;
+  gap: .65rem;
 }
-.health-banner--ok {
-  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
-  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+.health-banner {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: .9rem;
+  font-size: .85rem;
 }
-.health-banner--warn,
-.health-banner--degraded {
-  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
-  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
-}
-.health-banner--down {
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
-  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
-}
-.health-banner__text {
-  font-weight: 600;
-}
-.health-banner__count {
-  margin-left: auto;
-  font-size: 0.8rem;
-  color: var(--muted);
+.health-banner__text { font-weight: 600; gap: .5rem; overflow-wrap: anywhere; }
+.health-banner--ok { color: color-mix(in srgb, var(--success) 65%, var(--text)); }
+.health-banner--warn { color: color-mix(in srgb, var(--warn) 60%, var(--text)); }
+.health-banner--down { color: color-mix(in srgb, var(--danger) 75%, var(--text)); }
+.health-banner__engines { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.engine-track { gap: 4px; flex-wrap: wrap; min-width: 0; }
+.engine-track__mark { width: 17px; height: 9px; border-radius: 3px; background: var(--success); }
+.engine-track__mark--warn { background: var(--warn); }
+.engine-track__mark--down { background: var(--danger); }
+.health-banner__count { font-size: .8rem; color: var(--muted); white-space: nowrap; }
+.health-banner__count strong { color: var(--text); font-variant-numeric: tabular-nums; }
+@media (max-width: 450px) {
+  .engine-track { gap: 3px; }
+  .engine-track__mark { width: 10px; }
 }
 
 .health-grid__label {

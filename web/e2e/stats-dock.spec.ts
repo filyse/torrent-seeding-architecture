@@ -162,6 +162,20 @@ test("settings shows individual service checks, live engine changes and resource
   ws!.send(JSON.stringify({ channel: "engines", data: { ...health, status: "down",
     components: components.map(c => c.id === "b3" ? { ...c, status: "warn", detail: "Задержка" } : c) } }));
   await expect(page.locator(".health-card--warn")).toContainText("Задержка");
+  const banner = page.locator(".health-banner");
+  await expect(banner.locator(".engine-track__mark")).toHaveCount(10);
+  await expect(banner.locator(".engine-track__mark--warn")).toHaveAttribute("title", /b3/);
+  await expect(banner).toContainText("10/10");
+  await expect(banner).toContainText("Обнаружен сбой");
+  const healthy = components.map(c => ({ ...c, status: "ok", detail: "На связи" }));
+  ws!.send(JSON.stringify({ channel: "engines", data: { ...health, status: "degraded",
+    components: healthy.map(c => c.id === "b3" ? { ...c, status: "down", detail: "Недоступен" } : c) } }));
+  await expect(banner).toContainText("Движок b3 недоступен");
+  await expect(banner.locator(".engine-track__mark--down")).toHaveCount(1);
+  await expect(banner).toContainText("9/10");
+  ws!.send(JSON.stringify({ channel: "engines", data: { ...health, status: "ok", components: healthy } }));
+  await expect(banner.locator(".engine-track__mark--ok")).toHaveCount(10);
+  await expect(banner).toContainText("Все системы в норме");
   await expect(page.locator(".settings-tab")).toHaveCount(5);
   for (const width of [1280, 1101, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
