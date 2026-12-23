@@ -26,11 +26,22 @@ test("stats dock keeps full labels and real totals on reveal", async ({ page }) 
   await dock.locator(".app-header__meta").hover();
   const frames = await values.evaluateAll(async (nodes) => {
     const result = [];
+    const reel = nodes[4].querySelector<HTMLElement>(".dock-digit > span")!;
+    const bounds = () => {
+      const range = document.createRange();
+      range.selectNodeContents(nodes[4].lastChild!);
+      return range.getBoundingClientRect().left - nodes[4].getBoundingClientRect().left;
+    };
+    const unitLeft = bounds();
+    const transforms = new Set<string>();
     const start = performance.now();
     do {
       await new Promise(requestAnimationFrame);
+      transforms.add(getComputedStyle(reel).transform);
+      if (Math.abs(bounds() - unitLeft) > 0.1) throw Error("TB moved");
       result.push(nodes.map((node) => node.scrollWidth > node.clientWidth + 1 ? "clipped" : node.textContent));
     } while (performance.now() - start < 900);
+    if (transforms.size < 3 || getComputedStyle(reel).transform !== "none") throw Error("Digit roll failed");
     return result;
   });
   for (const frame of frames) expect(frame).toEqual(before);

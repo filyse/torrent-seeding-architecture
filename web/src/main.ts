@@ -37,7 +37,7 @@ import {
 import { alignCellStage, growCells, watchCellBox } from "./cellChart";
 import { creatorBrowseRow, fillCreatorCrumbs } from "./dirBrowser";
 import { intakeDrop, intakeFoot, intakeHead, intakeSegment, type ElFn, type IconFn } from "./intake";
-import { tickNumber, type TickFmt } from "./countTick";
+import { rollDockDigits, tickNumber, type TickFmt } from "./countTick";
 import { loginStreams } from "./loginBg";
 import { animate } from "motion";
 import {
@@ -2340,6 +2340,7 @@ function statsDock(metaEl: HTMLElement): HTMLElement {
       applyRoll(to);
       return;
     }
+    if (on) rollDockDigits(dock);
     rollMotion = animate(roll, to, {
       ...POP_SPRING,
       onUpdate: (v) => applyRoll(Number(v)),

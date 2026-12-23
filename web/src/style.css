@@ -6003,6 +6003,28 @@ body:has(.login-overlay) {
 .stats-dock .tray:is([data-kind="dl"], [data-kind="ul"]) .tray-toggle__val {
   min-width: 9.5ch;
 }
+.dock-digit {
+  display: inline-block;
+  vertical-align: top;
+  overflow: hidden;
+  line-height: inherit;
+}
+.dock-digit > span {
+  position: relative;
+  display: block;
+  animation: dock-digit-roll 650ms cubic-bezier(.22,.62,.32,1);
+}
+.dock-digit > span::before {
+  content: attr(data-reel);
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  white-space: pre;
+}
+@keyframes dock-digit-roll {
+  from { transform: translateY(var(--travel)); }
+  to { transform: translateY(0); }
+}
 .stats-dock .app-header__meta {
   position: relative;
   z-index: 1;

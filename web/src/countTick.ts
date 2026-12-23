@@ -7,6 +7,33 @@ export type TickFmt = (n: number) => string;
 type TickState = { shown: number; target: string; ctrl?: MotionCtrl };
 const ticks = new WeakMap<HTMLElement, TickState>();
 
+/** Вертикальные ленты нарисованы в CSS. В тексте остаётся только текущее значение. */
+export function rollDockDigits(dock: HTMLElement): void {
+  if (reducedMotion()) return;
+  for (const el of dock.querySelectorAll<HTMLElement>(".tray-toggle__val")) {
+    const text = el.textContent ?? "";
+    const ratio = /^\d+\/\d+$/.test(text);
+    if (!/\d/.test(text)) continue;
+    let column = 0;
+    el.replaceChildren(...Array.from(text, (char) => {
+      if (!/\d/.test(char)) return char;
+      const slot = document.createElement("span");
+      slot.className = "dock-digit";
+      const reel = document.createElement("span");
+      // В дроби прокручиваем копии настоящих цифр синхронно (без «19/10»).
+      const steps = ratio ? 2 : 6;
+      reel.dataset.reel = Array.from({ length: steps }, (_, i) =>
+        ratio ? char : String((Number(char) + 10 - steps + i) % 10),
+      ).join("\n");
+      reel.style.setProperty("--travel", steps * 100 + "%");
+      reel.style.animationDuration = (ratio ? 560 : 570 + 36 * column++) + "ms";
+      reel.textContent = char;
+      slot.append(reel);
+      return slot;
+    }));
+  }
+}
+
 export function tickNumber(el: HTMLElement, to: number | null, fmt: TickFmt): void {
   const prev = ticks.get(el);
   if (to == null || !Number.isFinite(to)) {
