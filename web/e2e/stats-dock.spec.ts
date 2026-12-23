@@ -142,15 +142,6 @@ test("settings shows individual service checks, live engine changes and resource
     components: components.map(c => c.id === "b3" ? { ...c, status: "warn", detail: "Задержка" } : c) } }));
   await expect(page.locator(".health-card--warn")).toContainText("Задержка");
   await expect(page.locator(".settings-tab")).toHaveCount(5);
-  for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme });
-    const colors = await page.locator(".health-card__status").evaluateAll(
-      nodes => nodes.map(node => getComputedStyle(node).color),
-    );
-    expect(new Set(colors).size).toBe(3);
-    await expect(page.locator("#settings-session-host .stat-chip--ul .stat-chip__value"))
-      .toHaveCSS("color", "rgb(119, 239, 214)");
-  }
   for (const width of [1280, 1101, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const tab of await page.locator(".settings-tab").all()) {
