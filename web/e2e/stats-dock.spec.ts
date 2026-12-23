@@ -63,3 +63,35 @@ test("stats dock shuffles in fixed slots and settles on live totals", async ({ p
   await page.mouse.move(0, 0);
   await expect(dock).not.toHaveClass(/is-expanded/);
 });
+
+test("settings receives live stats and recovers from a silent stream", async ({ page }) => {
+  test.skip(!process.env.PLAYWRIGHT_BASE_URL, "Set PLAYWRIGHT_BASE_URL");
+  const stats = { engines_ok: 10, engines_total: 10, torrents_active: 11058, torrents: 11057,
+    total_uploaded: 3952.7 * 1024 ** 4, download_rate: 0, upload_rate: 88.1 * 1024 ** 2 };
+  let ws: WebSocketRoute;
+  await page.routeWebSocket("**/api/v1/ws", (socket) => { ws = socket; });
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.slice("/api/v1".length);
+    const responses: Record<string, unknown> = {
+      "/auth/me": { role: "admin", username: "test" },
+      "/torrents": { items: [], total: 11057, limit: 50, offset: 0 },
+      "/torrents/facets": { total: 11057, total_size: 113.6 * 1024 ** 4, statuses: {}, states: {}, labels: {}, engines: {} },
+      "/session/stats": stats,
+    };
+    await route.fulfill({ json: responses[path] ?? [] });
+  });
+  await page.goto("/settings");
+  const host = page.locator("#settings-session-host");
+  const up = host.locator(".stat-chip--ul");
+  await expect(up).toContainText("88.1 MB/s");
+  await expect(host).toContainText("113.6 TB");
+  await up.focus();
+  ws!.send(JSON.stringify({ channel: "stats", data: { stats: { ...stats,
+    upload_rate: 129.8 * 1024 ** 2, download_rate: 12.3 * 1024 ** 2 } } }));
+  await expect(up).toContainText("129.8 MB/s");
+  await expect(host).toContainText("12.3 MB/s");
+  await expect(host).toContainText("113.6 TB");
+  await expect(up).toBeFocused();
+  stats.upload_rate = 17.5 * 1024 ** 2;
+  await expect(up).toContainText("17.5 MB/s", { timeout: 10000 });
+});

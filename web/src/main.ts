@@ -390,6 +390,7 @@ type Route =
 type DeleteTorrentChoice = "cancel" | "torrent_only" | "torrent_and_files";
 
 let networkPollTimer: ReturnType<typeof setTimeout> | null = null;
+let settingsCatalogTimer: ReturnType<typeof setTimeout> | null = null;
 let networkStatsUnsub: (() => void) | null = null;
 let networkFileRatesUnsub: (() => void) | null = null;
 let listFileRatesUnsub: (() => void) | null = null;
@@ -915,6 +916,8 @@ function clearViewPolls(): void {
     clearTimeout(networkPollTimer);
     networkPollTimer = null;
   }
+  if (settingsCatalogTimer !== null) clearTimeout(settingsCatalogTimer);
+  settingsCatalogTimer = null;
   networkStatsUnsub?.();
   networkStatsUnsub = null;
   networkFileRatesUnsub?.();
@@ -11797,16 +11800,51 @@ function mountSettingsShell(root: HTMLElement): void {
   root.append(back, header, tabBar, paneWrap);
   selectTab(activeSettingsTab);
 
-  // Общий объём раздач берётся из facets (не из live-сессии), поэтому тянем его отдельно,
-  // иначе на вкладке «Информация» карточки «Объём раздач» не будет.
-  void Promise.all([
-    loadSessionStats(),
-    fetchJson<CatalogFacets>("/torrents/facets", { cache: "no-store" }).catch(() => null),
-  ]).then(([s, facets]) => {
-    if (facets) rememberCatalog(facets);
-    if (s && facets?.total_size != null) s.total_size = facets.total_size;
-    statsHost.replaceChildren(mountSessionBar(s));
+  let current: SessionStats | null = null;
+  let lastFrame = 0;
+  const paint = () => {
+    const bar = mountSessionBar(current && { ...current, total_size: lastTotalContentSize ?? current.total_size });
+    const fields = ".stat-chip__value, .stat-chip__label";
+    const old = statsHost.querySelectorAll(fields);
+    const next = bar.querySelectorAll(fields);
+    // Сохраняем кнопки, фокус и обработчики при смене значений.
+    if (!old.length || old.length !== next.length) statsHost.replaceChildren(bar);
+    else next.forEach((node, i) => {
+      if (old[i].textContent !== node.textContent) old[i].textContent = node.textContent;
+    });
+  };
+  networkStatsUnsub = wsSubscribe("stats", (msg) => {
+    const stats = (msg.data as { stats?: SessionStats } | undefined)?.stats;
+    if (!stats || !statsHost.isConnected) return;
+    lastFrame = Date.now();
+    current = stats;
+    paint();
   });
+  const refreshStats = async () => {
+    if (!statsHost.isConnected) return;
+    if (!document.hidden && activeSettingsTab === "info" && Date.now() - lastFrame >= 5000) {
+      const before = current;
+      const snapshot = await loadSessionStats();
+      if (!statsHost.isConnected) return;
+      if (current === before) {
+        current = snapshot ?? current;
+        paint();
+      }
+    }
+    networkPollTimer = setTimeout(() => void refreshStats(), 3000);
+  };
+  const refreshCatalog = async () => {
+    if (!statsHost.isConnected) return;
+    if (!document.hidden && activeSettingsTab === "info") {
+      const facets = await fetchJson<CatalogFacets>("/torrents/facets", { cache: "no-store" }).catch(() => null);
+      if (!statsHost.isConnected) return;
+      rememberCatalog(facets);
+      if (current) paint();
+    }
+    settingsCatalogTimer = setTimeout(() => void refreshCatalog(), 20000);
+  };
+  void refreshStats();
+  void refreshCatalog();
 }
 
 /** Фон экрана списка: пятна и сетка точек (вся анимация — в CSS). Создаётся один раз. */
