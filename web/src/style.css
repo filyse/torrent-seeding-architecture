@@ -2570,17 +2570,84 @@ body[data-view="settings"] #app { max-width: 82rem; }
 .settings-pane .panel { margin: 0; min-width: 0; border-radius: 14px; }
 .settings-overview {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 1.85fr) minmax(18rem, 1fr);
   gap: 1rem;
-  align-items: start;
 }
-.settings-summary { display: grid; gap: 1rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.settings-pane .health-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); }
-.settings-overview .health-banner { flex-wrap: wrap; }
-.settings-overview .health-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
-.settings-overview .sys-stat { min-width: 0; overflow-wrap: anywhere; }
+.info-pane .health-banner { flex-wrap: wrap; }
+.info-pane .health-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.info-pane .health-card { box-shadow: none; }
+.info-pane .health-card__shell, .overview-dialog__summary > div {
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.info-pane .health-card__head { flex-wrap: wrap; gap: .25rem; }
+.info-pane .health-card__name { color: var(--text); font-weight: 600; }
+.info-pane .health-card__status { font-size: .82rem; letter-spacing: normal; }
+.info-pane .health-card__body { padding: .65rem; }
+.info-pane .health-card--ok :is(.health-card__detail, .health-card__ver) { display: none; }
+.info-pane .health-card--down .health-card__shell { background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+.info-pane .health-card--warn .health-card__shell { background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
+.info-pane .health-card:focus-visible { outline: 2px solid var(--accent); }
+.settings-overview .sys-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.settings-overview .sys-stat { min-width: 0; overflow-wrap: anywhere; padding: .5rem 0; border: none; background: none; }
+.settings-overview .sys-stat:nth-child(odd) { order: -1; align-items: center; text-align: center; }
+.settings-overview .sys-stat:nth-child(even) {
+  grid-column: 1/-1;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.settings-overview .sys-stat__sub { grid-column: 1/-1; }
+.settings-overview .sys-stat__value { font-size: 1rem; }
+.load-ring {
+  display: grid;
+  place-items: center;
+  width: min(100%, 5.5rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin: .35rem 0;
+  background: radial-gradient(circle, var(--surface) 58%, transparent 60%),
+    conic-gradient(var(--accent) var(--load), var(--border) 0);
+}
+.overview-dialog { border-radius: 16px; max-height: 92dvh; display: flex; flex-direction: column; }
+.overview-dialog--core { max-width: 32rem; }
+.overview-dialog .engine-modal__body { min-height: 0; padding: .15rem; }
+.overview-dialog__summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 8rem),1fr)); gap: .5rem; }
+.overview-dialog__summary > div { padding: .75rem; border-radius: 10px; overflow-wrap: anywhere; }
+.overview-dialog__summary small { color: var(--muted); display: block; margin-bottom: .3rem; }
+.overview-dialog__intro p { overflow-wrap: anywhere; font-size: .875rem; }
+.overview-dialog .engine-detail__grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 17rem),1fr)); gap: .8rem; margin-top: .75rem; }
+.overview-dialog .engine-detail__sec { border: 1px solid var(--border); border-radius: 12px; padding: .9rem; min-width: 0; }
+.overview-dialog .engine-detail__title { color: var(--accent); font-weight: 600; }
+.overview-dialog .engine-detail__kv { gap: .5rem; padding: .4rem 0; flex-wrap: wrap; }
+.overview-dialog .engine-detail__v { overflow-wrap: anywhere; min-width: 0; }
+@media(max-width: 950px) { .info-pane .health-cards { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media(max-width: 600px) { .info-pane .health-cards { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 .settings-resources summary { padding: .9rem 1rem; cursor: pointer; border-top: 1px solid var(--border); }
 .settings-resource-body { padding: .5rem 1rem 1rem; overflow-x: auto; }
+#settings-session-host { min-width: 0; }
+#settings-session-host .session-bar {
+  display: grid;
+  height: 100%;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  align-content: space-between;
+}
+#settings-session-host .stat-chip--ul { order: -2; grid-column: 1/-1; }
+#settings-session-host .stat-chip--ul .stat-chip__value { font-size: clamp(1.65rem, 3vw, 2.35rem); letter-spacing: -.035em; }
+#settings-session-host .stat-chip--ul .stat-chip__label::after { content: " · до 15 мин"; }
+.upload-chart {
+  grid-column: 1/-1;
+  order: -1;
+  color: var(--muted);
+  font-size: .78rem;
+  min-height: 9rem;
+  padding: 0 .6rem;
+  display: grid;
+  align-content: center;
+  text-align: center;
+}
+.upload-chart canvas { width: 100%; height: 8rem; background: repeating-linear-gradient(0deg, var(--border) 0 1px,transparent 1px 2.5rem); }
+.rate-axis { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem; font-size: .72rem; }
 #settings-session-host .session-bar {
   margin: 0;
   padding: .5rem;
@@ -2802,25 +2869,6 @@ body[data-view="settings"] #app { max-width: 82rem; }
   flex-wrap: wrap;
   gap: 0.6rem;
   margin-bottom: 0.85rem;
-}
-
-/* В настройках («Информация») карточки раскладываем сеткой по 3 в ряд —
-   на главной остаётся flex-wrap. */
-#settings-session-host .session-bar {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-}
-
-@media (max-width: 720px) {
-  #settings-session-host .session-bar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 440px) {
-  #settings-session-host .session-bar {
-    grid-template-columns: 1fr;
-  }
 }
 
 .session-bar__muted {

@@ -2992,6 +2992,66 @@ function statChip(
 }
 
 // `changed` — набор ключей чипов, чьё значение изменилось с прошлого рендера: их подсвечиваем.
+const uploadSamples: { at: number; rate: number }[] = [];
+
+function sampleUpload(rate: number | null | undefined): void {
+  if (rate == null || !Number.isFinite(rate) || rate < 0) return;
+  const at = Date.now();
+  while (uploadSamples.length && uploadSamples[0].at < at - 900000) uploadSamples.shift();
+  const last = uploadSamples[uploadSamples.length - 1];
+  if (last && at - last.at < 1000) last.rate = rate;
+  else uploadSamples.push({ at, rate });
+}
+
+function paintUploadChart(host: HTMLElement): void {
+  const samples = uploadSamples.filter(p => p.at >= Date.now() - 900000);
+  if (samples.length < 2) {
+    host.textContent = "Собираем замеры скорости…";
+    return;
+  }
+  const start = samples[0].at;
+  const end = samples[samples.length - 1].at;
+  const peak = Math.max(...samples.map(p => p.rate));
+  const canvas = document.createElement("canvas");
+  canvas.width = 1200;
+  canvas.height = 280;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const fill = ctx.createLinearGradient(0, 0, 0, 280);
+  fill.addColorStop(0, "#3985ff55");
+  fill.addColorStop(1, "#3985ff00");
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = "#3985ff";
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+  let left = 0;
+  let right = 0;
+  const finish = () => {
+    ctx.stroke();
+    ctx.lineTo(right, 280);
+    ctx.lineTo(left, 280);
+    ctx.fill();
+  };
+  samples.forEach((p, i) => {
+    const x = (p.at - start) * 1200 / Math.max(1, end - start);
+    const y = 272 - p.rate * 250 / Math.max(peak, 1);
+    if (!i || p.at - samples[i - 1].at > 12000) {
+      if (i) finish();
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      left = x;
+    }
+    ctx.lineTo(x, y);
+    right = x;
+  });
+  finish();
+  host.replaceChildren(canvas, el("div", { className: "rate-axis" }, [
+    el("span", {}, [formatTime(new Date(start))]),
+    el("span", {}, ["Пик " + fmtRate(peak)]),
+    el("span", {}, [formatTime(new Date(end))]),
+  ]));
+}
+
 function mountSessionBar(stats: SessionStats | null, changed?: Set<string>): HTMLElement {
   const bar = el("div", { className: "session-bar" });
   if (!stats) {
@@ -5496,6 +5556,7 @@ function applySessionStats(sessionBarHost: HTMLElement, stats?: SessionStats | n
   if (stats.total_size == null && lastTotalContentSize != null) {
     stats.total_size = lastTotalContentSize;
   }
+  if (stats !== lastSessionStats) sampleUpload(stats.upload_rate);
   if (stats !== lastSessionStats && stats.by_engine) {
     sessionBarHost.dispatchEvent(new CustomEvent("engine-stats", { detail: stats.by_engine }));
   }
@@ -8249,26 +8310,21 @@ function healthCard(c: HealthComponent): HTMLElement {
     );
   }
   shell.append(body);
-  if (c.kind === "engine") {
-    const eid = c.engine_id ?? c.id;
-    card.classList.add("health-card--clickable");
-    card.setAttribute("role", "button");
-    card.setAttribute("tabindex", "0");
-    card.title = "Подробнее о движке";
-    shell.append(
-      el("div", { className: "health-card__foot" }, [
-        el("span", { className: "health-card__more" }, ["Подробнее →"]),
-      ]),
-    );
-    const open = () => showEngineDetailModal(eid, c.name);
-    card.addEventListener("click", open);
-    card.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        open();
-      }
-    });
-  }
+  if (c.kind === "engine") card.classList.add("engine-target");
+  card.classList.add("health-card--clickable");
+  card.setAttribute("role", "button");
+  card.setAttribute("tabindex", "0");
+  card.title = "Подробнее · " + c.name;
+  card.dataset.component = c.kind + ":" + c.id;
+  card.setAttribute("aria-haspopup", "dialog");
+  const open = () => showEngineDetailModal(c.engine_id ?? c.id, c.name, c);
+  card.addEventListener("click", open);
+  card.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      open();
+    }
+  });
   card.append(shell);
   return card;
 }
@@ -8427,6 +8483,13 @@ function mountSystemPanel(resources: HTMLElement): HTMLElement {
       ),
       sysStat("Диск I/O", `↓ ${fmtRate(h.disk_read_bps)}`, `↑ ${fmtRate(h.disk_write_bps)}`),
     );
+    for (const [index, pct] of [[0, h.cpu_pct], [2, h.mem_pct]] as const) {
+      const value = grid.children[index].querySelector<HTMLElement>(".sys-stat__value");
+      if (value && pct != null) {
+        value.classList.add("load-ring");
+        value.style.setProperty("--load", Math.min(100, Math.max(0, pct)) + "%");
+      }
+    }
     content.append(grid);
 
     if (h.filesystems.length > 0) {
@@ -8539,6 +8602,7 @@ function mountHealthPanel(enginePanel: HTMLElement): HTMLElement {
   let busy = false;
 
   const paint = (data: HealthFull) => {
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.component : null;
     banner.className = `health-banner health-banner--${data.status}`;
     banner.replaceChildren(
       el("span", { className: `health-dot health-dot--${data.status}` }),
@@ -8573,6 +8637,7 @@ function mountHealthPanel(enginePanel: HTMLElement): HTMLElement {
         el("div", { className: "panel__body" }, [engRow]),
       );
     }
+    if (focused) focusHealthCard(focused);
     meta.replaceChildren(
       el("span", { className: "live-dot" }),
       document.createTextNode(`Обновлено ${formatTime(new Date())}`),
@@ -9871,7 +9936,12 @@ function buildEngineDetail(info: EngineInfoOut): HTMLElement {
   return wrap;
 }
 
-function showEngineDetailModal(engineId: string, engineName: string): void {
+function focusHealthCard(key: string): void {
+  const cards = document.querySelectorAll<HTMLElement>(".info-pane .health-card");
+  Array.from(cards).find(card => card.dataset.component === key)?.focus({ preventScroll: true });
+}
+
+function showEngineDetailModal(engineId: string, engineName: string, component?: HealthComponent): void {
   const overlay = el("div", { className: "modal-overlay" });
   const dialog = el("div", {
     className: "modal-dialog modal-dialog--wide",
@@ -9879,18 +9949,37 @@ function showEngineDetailModal(engineId: string, engineName: string): void {
     "aria-modal": "true",
     "aria-labelledby": "engine-dialog-title",
   });
-  const bodyEl = el("div", { className: "engine-modal__body" }, [
-    el("p", { className: "field__hint" }, ["Загрузка…"]),
-  ]);
+  const loading = el("p", { className: "field__hint" }, ["Загрузка…"]);
+  const bodyEl = el("div", { className: "engine-modal__body" }, [loading]);
 
+  if (component) {
+    dialog.classList.add("overview-dialog");
+    const summary = el("div", { className: "overview-dialog__summary" });
+    const fact = (label: string, value: string) => el("div", {}, [
+      el("small", {}, [label]), el("strong", {}, [value]),
+    ]);
+    summary.append(
+      fact("Состояние", HEALTH_STATUS_LABEL[component.status]),
+      fact("Отклик", component.latency_ms != null ? component.latency_ms + " мс" : "—"),
+    );
+    if (component.tls) summary.append(fact("Соединение", "TLS"));
+    if (component.version) summary.append(fact("Версия", "v" + component.version));
+    if (component.built_at) summary.append(fact("Сборка", fmtBuildTime(component.built_at)));
+    const details = el("div", { className: "overview-dialog__intro" }, [summary]);
+    if (component.detail) details.append(el("p", {}, [component.detail]));
+    bodyEl.prepend(details);
+    if (component.kind === "core") dialog.classList.add("overview-dialog--core");
+  }
   const close = () => {
     document.removeEventListener("keydown", onKey);
-    void dismiss();
+    void dismiss().then(() => {
+      if (component) focusHealthCard(component.kind + ":" + component.id);
+    });
   };
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === "Escape") close();
   };
-  dialog.append(modalHead(`Движок ${engineName}`, "engine-dialog-title", close), bodyEl);
+  dialog.append(modalHead(component?.kind === "core" || /^Движок /i.test(engineName) ? engineName : "Движок " + engineName, "engine-dialog-title", close), bodyEl);
   overlay.append(dialog);
   overlay.addEventListener("click", (ev) => {
     if (ev.target === overlay) close();
@@ -9899,12 +9988,16 @@ function showEngineDetailModal(engineId: string, engineName: string): void {
   const dismiss = presentModal(overlay);
   dialog.querySelector<HTMLButtonElement>(".modal-close")?.focus();
 
+  if (component?.kind === "core") {
+    loading.remove();
+    return;
+  }
   void (async () => {
     try {
       const info = await fetchJson<EngineInfoOut>(`/engines/${encodeURIComponent(engineId)}/info`);
-      bodyEl.replaceChildren(buildEngineDetail(info));
+      loading.replaceWith(buildEngineDetail(info));
     } catch (e) {
-      bodyEl.replaceChildren(
+      loading.replaceWith(
         el("p", { className: "field__hint conn-bad" }, [e instanceof Error ? e.message : String(e)]),
       );
     }
@@ -11730,12 +11823,10 @@ function mountSettingsShell(root: HTMLElement): void {
       label: "Информация",
       visible: true,
       panels: () => [
-        statsHost,
-        el("div", { className: "settings-overview" }, [
-          el("div", { className: "settings-summary" }, [mountAlertsPanel(), mountSystemPanel(resources)]),
-          mountHealthPanel(enginePanel),
-        ]),
+        el("div", { className: "settings-overview" }, [statsHost, mountSystemPanel(resources)]),
+        mountHealthPanel(enginePanel),
         enginePanel,
+        mountAlertsPanel(),
         resources,
       ],
     },
@@ -11821,7 +11912,7 @@ function mountSettingsShell(root: HTMLElement): void {
     btn.addEventListener("click", () => selectTab(t.id));
     buttons[t.id] = btn;
     tabBar.append(btn);
-    const pane = el("div", { className: "settings-pane" }, t.panels());
+    const pane = el("div", { className: t.id === "info" ? "settings-pane info-pane" : "settings-pane" }, t.panels());
     panes[t.id] = pane;
     paneWrap.append(pane);
   }
@@ -11830,6 +11921,7 @@ function mountSettingsShell(root: HTMLElement): void {
     el("div", { className: "settings-layout" }, [tabBar, paneWrap]));
   selectTab(activeSettingsTab);
 
+  const chart = el("div", { className: "upload-chart", role: "group", "aria-label": "История отдачи", title: "Отдача за последние 15 минут наблюдения в этой вкладке" });
   let current: SessionStats | null = null;
   let lastFrame = 0;
   const paint = () => {
@@ -11838,7 +11930,10 @@ function mountSettingsShell(root: HTMLElement): void {
     const old = statsHost.querySelectorAll(fields);
     const next = bar.querySelectorAll(fields);
     // Сохраняем кнопки, фокус и обработчики при смене значений.
-    if (!old.length || old.length !== next.length) statsHost.replaceChildren(bar);
+    if (!old.length || old.length !== next.length) {
+      if (current) bar.append(chart);
+      statsHost.replaceChildren(bar);
+    }
     else next.forEach((node, i) => {
       if (old[i].textContent !== node.textContent) old[i].textContent = node.textContent;
     });
@@ -11847,6 +11942,8 @@ function mountSettingsShell(root: HTMLElement): void {
     const stats = (msg.data as { stats?: SessionStats } | undefined)?.stats;
     if (!stats || !statsHost.isConnected) return;
     lastFrame = Date.now();
+    sampleUpload(stats.upload_rate);
+    paintUploadChart(chart);
     current = stats;
     paint();
   });
@@ -11857,6 +11954,8 @@ function mountSettingsShell(root: HTMLElement): void {
       const snapshot = await loadSessionStats();
       if (!statsHost.isConnected) return;
       if (current === before) {
+        if (snapshot) sampleUpload(snapshot.upload_rate);
+        paintUploadChart(chart);
         current = snapshot ?? current;
         paint();
       }

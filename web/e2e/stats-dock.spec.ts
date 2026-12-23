@@ -94,6 +94,7 @@ test("settings receives live stats and recovers from a silent stream", async ({ 
   await expect(up).toBeFocused();
   stats.upload_rate = 17.5 * 1024 ** 2;
   await expect(up).toContainText("17.5 MB/s", { timeout: 10000 });
+  await expect(page.locator(".upload-chart canvas")).toBeVisible();
 });
 
 test("settings shows individual service checks, live engine changes and resources", async ({ page }) => {
@@ -118,6 +119,8 @@ test("settings shows individual service checks, live engine changes and resource
       "/torrents/facets": { total: 11057, total_size: 113.6 * 1024 ** 4, statuses: {}, states: {}, labels: {}, engines: {} },
       "/session/stats": stats,
       "/alerts": { alerts: [] },
+      "/engines/c1/info": { registry: { url: "https://test.invalid", source: "static" },
+        sysinfo: { hostname: "example-c1" }, connectivity: { bt_port: 50011 } },
       "/health/full": health,
       "/system": { available: true, host: { cpu_pct: 24, cpu_cores: 8, mem_pct: 56,
         mem_used: 4800000000, mem_total: 8600000000, load1: 1.1, filesystems: [{ mount: "/data", pct: 73 }] },
@@ -132,7 +135,25 @@ test("settings shows individual service checks, live engine changes and resource
     await expect(cards.filter({ hasText: name })).toBeVisible();
   }
   await expect(page.locator(".health-card--down")).toContainText("Нет соединения");
-  await expect(page.locator(".health-card--clickable")).toHaveCount(10);
+  await expect(page.locator(".health-card--clickable")).toHaveCount(15);
+  await expect(page.locator(".engine-target")).toHaveCount(10);
+  await expect(page.locator(".load-ring")).toHaveCount(2);
+  await cards.filter({ hasText: "Redis" }).click();
+  const popup = page.locator(".overview-dialog");
+  await expect(popup).toContainText("Нет соединения");
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await cards.last().press("Enter");
+  await expect(popup).toContainText("example-c1");
+  await expect(popup).toContainText("50011");
+  await expect(popup).toContainText("TLS");
+  await page.setViewportSize({ width: 320, height: 680 });
+  expect(await popup.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  ws!.send(JSON.stringify({ channel: "engines", data: health }));
+  await popup.locator(".modal-close").click();
+  await expect(cards.last()).toBeFocused();
+  await expect(popup).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(cards.last()).toContainText("TLS");
   await expect(cards.last()).toContainText("35 мс");
   await expect(cards.last()).toContainText("1.64.01");
