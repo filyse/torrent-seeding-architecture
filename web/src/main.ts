@@ -37,15 +37,7 @@ import {
 import { alignCellStage, growCells, watchCellBox } from "./cellChart";
 import { creatorBrowseRow, fillCreatorCrumbs } from "./dirBrowser";
 import { intakeDrop, intakeFoot, intakeHead, intakeSegment, type ElFn, type IconFn } from "./intake";
-import {
-  CHIP_TICK_SEL,
-  holdTicks,
-  lockTickMinWidth,
-  releaseTicks,
-  tickNumber,
-  unlockTickMinWidth,
-  type TickFmt,
-} from "./countTick";
+import { tickNumber, type TickFmt } from "./countTick";
 import { loginStreams } from "./loginBg";
 import { animate } from "motion";
 import {
@@ -2147,8 +2139,7 @@ function fillTray(host: HTMLElement): void {
   const val = host.querySelector(".tray-toggle__val");
   if (val instanceof HTMLElement) {
     const t = traySummaryTick(kind);
-    if (t.n == null) val.textContent = "…";
-    else tickNumber(val, t.n, t.fmt);
+    tickNumber(val, t.n, t.fmt);
   }
   const list = host.querySelector(".tray-menu__list");
   if (!list) return;
@@ -2328,53 +2319,32 @@ function statsDock(metaEl: HTMLElement): HTMLElement {
   const trays = el("div", { className: "stats-dock__trays" }, [traysInner]);
   const dock = el("div", { className: "stats-dock" }, [trays, metaEl]);
   let roll = 0;
-  let rollWidth = 0;
   let rollMotion: MotionCtrl | null = null;
-  let rollTickGen = 0;
+  let expanded = false;
   const applyRoll = (p: number) => {
     roll = Math.min(1, Math.max(0, p));
-    const px = Math.round(roll * rollWidth);
-    trays.style.width = `${px}px`;
-    trays.style.maxWidth = `${px}px`;
+    // После раскрытия ширина следует за содержимым, включая смену единиц.
+    trays.style.width = roll === 1 ? "max-content" : roll === 0 ? "0px"
+      : Math.ceil(roll * traysInner.scrollWidth) + "px";
     trays.style.opacity = String(roll);
     trays.style.pointerEvents = roll > 0.12 ? "auto" : "none";
     dock.classList.toggle("is-expanded", roll > 0.08);
   };
   const setRoll = (on: boolean) => {
     if (dock.querySelector(".tray.is-open")) on = true;
-    const to = on ? 1 : 0;
-    if (Math.abs(roll - to) < 0.001) return;
-    const from = roll;
-    const my = ++rollTickGen;
+    if (expanded === on) return;
+    expanded = on;
     rollMotion?.stop();
-    if (on && from < 0.2) {
-      lockTickMinWidth(dock, CHIP_TICK_SEL);
-      rollWidth = Math.ceil(traysInner.scrollWidth);
-      holdTicks(dock, CHIP_TICK_SEL);
-    }
+    const to = on ? 1 : 0;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       applyRoll(to);
-      if (!on) {
-        rollWidth = 0;
-        trays.style.width = "";
-        unlockTickMinWidth(dock, CHIP_TICK_SEL);
-      }
       return;
     }
-    rollMotion = animate(from, to, {
+    rollMotion = animate(roll, to, {
       ...POP_SPRING,
       onUpdate: (v) => applyRoll(Number(v)),
+      onComplete: () => applyRoll(to),
     }) as MotionCtrl;
-    void rollMotion.finished.then(() => {
-      if (my !== rollTickGen) return;
-      if (on) {
-        releaseTicks(dock, CHIP_TICK_SEL);
-        return;
-      }
-      rollWidth = 0;
-      trays.style.width = "";
-      unlockTickMinWidth(dock, CHIP_TICK_SEL);
-    });
   };
   statsDockRoll.set(dock, setRoll);
   dock.addEventListener("mouseenter", () => setRoll(true));
