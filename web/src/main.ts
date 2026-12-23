@@ -3123,12 +3123,13 @@ function renderSkeletons(listEl: HTMLElement, n = 6): void {
 function mountGlobalLimitsPanel(): HTMLElement {
   const panel = el("details", { className: "panel panel--compact" });
   const body = el("div", { className: "panel__body" });
-  const dlInput = el("input", { type: "number", min: "0", placeholder: "∞" }) as HTMLInputElement;
-  const ulInput = el("input", { type: "number", min: "0", placeholder: "∞" }) as HTMLInputElement;
+  const dlInput = el("input", { type: "number", min: "0", placeholder: "0 = ∞", required: "required" }) as HTMLInputElement;
+  const ulInput = el("input", { type: "number", min: "0", placeholder: "0 = ∞", required: "required" }) as HTMLInputElement;
   const applyBtn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, [
     "Применить на все движки",
   ]);
   applyBtn.addEventListener("click", async () => {
+    if (!dlInput.reportValidity() || !ulInput.reportValidity()) return;
     applyBtn.disabled = true;
     const parse = (s: string) => {
       const n = Number(s.trim());
@@ -3148,7 +3149,7 @@ function mountGlobalLimitsPanel(): HTMLElement {
   });
   body.append(
     el("p", { className: "field__hint" }, [
-      "Штамп на каждый движок фермы, не сумма каналов. 0 = без ограничения. Чтобы ограничить один аплинк — блок «Лимиты каналов» выше.",
+      "Укажите обе скорости для каждого движка. 0 снимает ограничение. Постоянные значения в таблице не изменяются.",
     ]),
     el("div", { className: "limits-form" }, [
       el("label", { className: "limits-form__field" }, ["↓ КБ/с", dlInput]),
@@ -3156,197 +3157,209 @@ function mountGlobalLimitsPanel(): HTMLElement {
       applyBtn,
     ]),
   );
-  panel.append(el("summary", {}, ["Глобальные лимиты"]), body);
+  panel.append(el("summary", {}, ["Временные лимиты сессии для всех движков"]), body);
   return panel;
 }
 
-let reloadEngineLimitsPanel: (() => Promise<void>) | null = null;
+function mountBatchLimits() {
+  const root = el("div", { className: "batch-layout" });
+  const table = el("div", { className: "batch-table" });
+  const groups = el("div", { className: "batch-actions" });
+  const notice = el("div", { className: "field__hint" });
+  const result = el("div", { className: "batch-result", role: "status" });
+  const count = el("strong");
+  const tags = el("div", { className: "batch-actions" });
+  const input = () => el("input", { type: "number", min: "0", step: "1", placeholder: "Не менять" }) as HTMLInputElement;
+  const dl = input(), ul = input();
+  const apply = el("button", { type: "submit", className: "btn btn--primary" }, ["Применить"]) as HTMLButtonElement;
+  const editor = el("form", { className: "panel batch-editor" }, [
+    el("h2", {}, ["Изменить выбранные"]),
+    el("div", { className: "batch-selection" }, [count, tags]),
+    el("div", { className: "batch-fields" }, [
+      el("label", {}, ["↓ Скачивание, КБ/с", dl]),
+      el("label", {}, ["↑ Отдача, КБ/с", ul]),
+    ]),
+    el("small", {}, ["Пустое поле сохраняет текущий лимит. 0 снимает ограничение."]),
+    apply,
+  ]);
+  const panel = el("section", { className: "panel batch-list" }, [
+    el("div", { className: "batch-head" }, [
+      el("h2", {}, ["Выберите движки"]), refreshIconBtn(() => void load()),
+    ]), groups, notice, table,
+  ]);
+  root.append(panel, el("div", { className: "batch-side" }, [editor, result]));
+  let engines: EngineOut[] = [];
+  let links: WanLinkOut[] = [];
+  const selected = new Set<string>();
+  const checks = new Map<string, HTMLInputElement>();
+  const free = new Map<string, HTMLElement>();
+  const display = (rate?: number | null) => rate ? (rate / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 3 }) : "∞";
 
-function commonLimitKb(values: Array<number | null | undefined>): { value: string; mixed: boolean } {
-  const kb = values.map((v) => (v && v > 0 ? Math.round(v / 1024) : 0));
-  if (kb.length === 0) return { value: "", mixed: false };
-  const first = kb[0];
-  if (kb.every((n) => n === first)) {
-    return { value: first > 0 ? String(first) : "", mixed: false };
+  function update() {
+    count.textContent = selected.size + " из " + engines.length;
+    tags.replaceChildren();
+    for (const [id, check] of checks) {
+      check.checked = selected.has(id);
+      if (check.checked) tags.append(el("span", {}, [id]));
+    }
+    apply.textContent = "Применить · " + selected.size;
+    apply.disabled = !selected.size || (!dl.value && !ul.value);
   }
-  return { value: "", mixed: true };
+  editor.addEventListener("input", update);
+  function preset(name: string, members: string[], title = name) {
+    const btn = el("button", { type: "button", className: "btn btn--sm", title }, [name]) as HTMLButtonElement;
+    btn.disabled = members.length > 0 && !members.some(id => checks.has(id));
+    btn.onclick = () => {
+      selected.clear();
+      for (const id of members) if (checks.has(id)) selected.add(id);
+      update();
+    };
+    groups.append(btn);
+  }
+  function renderTable() {
+    const body = el("tbody");
+    checks.clear();
+    free.clear();
+    for (const e of engines) {
+      const check = el("input", { type: "checkbox" }) as HTMLInputElement;
+      check.onchange = () => {
+        if (check.checked) selected.add(e.id);
+        else selected.delete(e.id);
+        update();
+      };
+      checks.set(e.id, check);
+      const disk = el("td", {}, [e.disk_free == null ? "—" : fmtBytes(e.disk_free)]);
+      free.set(e.id, disk);
+      const channels = links.filter(l => l.engines.includes(e.id)).map(l => l.name);
+      body.append(el("tr", {}, [
+        el("td", {}, [el("label", {}, [check, e.id]), ...(e.online === false ? [el("small", {}, ["Офлайн"])] : [])]),
+        el("td", {}, [channels.join(", ") || "—"]), disk,
+        el("td", {}, [display(e.download_limit)]), el("td", {}, [display(e.upload_limit)]),
+      ]));
+    }
+    for (const id of selected) if (!checks.has(id)) selected.delete(id);
+    table.replaceChildren(engines.length ? el("table", {}, [
+      el("thead", {}, [el("tr", {}, ["Движок", "Канал", "Свободно", "↓ КБ/с", "↑ КБ/с"].map(t => el("th", {}, [t])))]),
+      body,
+    ]) : "Движков нет");
+    groups.replaceChildren();
+    preset("Все", engines.map(e => e.id));
+    for (const link of links) if (link.engines.length) preset(link.name, link.engines, link.router || link.id);
+    preset("Снять выбор", []);
+    update();
+  }
+  const read = () => fetchJson<EngineOut[]>("/engines", { cache: "no-store" });
+  async function load() {
+    if (root.inert) return;
+    root.inert = true;
+    notice.textContent = "Загрузка…";
+    try {
+      const [rows, network] = await Promise.all([read(), fetchJson<NetworkLinksOut>("/network/links").catch(() => null)]);
+      engines = rows;
+      links = network?.links ?? [];
+      notice.textContent = network?.links ? "" : "Каналы недоступны. Можно выбрать движки вручную.";
+      renderTable();
+    } catch (e) {
+      notice.textContent = e instanceof Error ? e.message : String(e);
+    } finally {
+      root.inert = false;
+    }
+  }
+  editor.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    if (root.inert || apply.disabled || !editor.reportValidity()) return;
+    const down = dl.value === "" ? null : Number(dl.value) * 1024;
+    const up = ul.value === "" ? null : Number(ul.value) * 1024;
+    if ([down, up].some(v => v !== null && !Number.isSafeInteger(v))) {
+      result.textContent = "Проверьте значения скорости.";
+      return;
+    }
+    root.inert = true;
+    result.textContent = "Проверяем текущие лимиты…";
+    try {
+      // API записывает оба поля. Сохраняем точное значение второго направления в байтах.
+      engines = await read();
+      const latest = new Map(engines.map(e => [e.id, e]));
+      const failed: string[] = [], offline: string[] = [];
+      const targets = Array.from(selected);
+      for (const id of targets) {
+        const e = latest.get(id);
+        if (!e || (down === null && e.download_limit === undefined) || (up === null && e.upload_limit === undefined)) {
+          failed.push(id);
+          continue;
+        }
+        try {
+          const saved = await fetchJson<EngineOut>("/engines/" + encodeURIComponent(id) + "/limits", {
+            method: "POST",
+            body: JSON.stringify({
+              download_limit: down ?? e.download_limit ?? 0,
+              upload_limit: up ?? e.upload_limit ?? 0,
+            }),
+          });
+          e.download_limit = saved.download_limit;
+          e.upload_limit = saved.upload_limit;
+          e.online = saved.online;
+          if (!saved.online) offline.push(id);
+        } catch {
+          failed.push(id);
+        }
+      }
+      result.textContent = [
+        "Сохранено " + (targets.length - failed.length) + " из " + targets.length + ".",
+        offline.length ? "Сохранено без применения онлайн — " + offline.join(", ") + "." : "",
+        failed.length ? "Не удалось сохранить — " + failed.join(", ") + "." : "",
+      ].filter(Boolean).join(" ");
+      if (failed.length) {
+        selected.clear();
+        failed.forEach(id => selected.add(id));
+      } else editor.reset();
+      renderTable();
+    } catch (e) {
+      result.textContent = e instanceof Error ? e.message : String(e);
+    } finally {
+      root.inert = false;
+    }
+  });
+  update();
+  void load();
+  return {
+    root,
+    updateSpace(stats: SessionStats) {
+      for (const [id, cell] of free) {
+        const e = stats.by_engine?.[id];
+        if (e) cell.textContent = e.stale || e.disk_free == null ? "—" : fmtBytes(e.disk_free);
+      }
+    },
+  };
 }
 
-function mountWanLimitsPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Лимиты каналов"]));
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Одно число ставится на каждый движок канала. Это не потолок суммы: 50 МБ/с на WAN1 с шестью движками — до 300 МБ/с на канале. 0 = без ограничения. Сохраняется как лимит движка.",
-  ]);
-  const list = el("div", { className: "keys-list" });
-  body.append(hint, list);
-  panel.append(body);
-
-  const parse = (s: string) => {
-    const n = Number(s.trim());
-    return Number.isFinite(n) && n > 0 ? Math.round(n * 1024) : 0;
-  };
-
-  const reload = async () => {
-    try {
-      const [links, engines] = await Promise.all([
-        fetchJson<NetworkLinksOut>("/network/links"),
-        fetchJson<EngineOut[]>("/engines"),
-      ]);
-      const byId = new Map(engines.map((e) => [e.id, e]));
-      list.replaceChildren();
-      if (links.links.length === 0) {
-        list.append(el("p", { className: "field__hint" }, ["Каналы не заданы"]));
-        return;
-      }
-      for (const link of links.links) {
-        const members = link.engines.map((id) => byId.get(id)).filter((e): e is EngineOut => !!e);
-        const dlCommon = commonLimitKb(members.map((e) => e.download_limit));
-        const ulCommon = commonLimitKb(members.map((e) => e.upload_limit));
-        const row = el("div", { className: "key-row" });
-        const names = link.engines.length ? link.engines.join(", ") : "нет движков";
-        const meta = el("div", { className: "key-row__meta" }, [
-          el("span", { className: "key-row__name" }, [link.name]),
-          el("span", { className: "key-row__sub" }, [
-            `${link.router || link.id} · ${names}`,
-          ]),
-        ]);
-        const dl = el("input", {
-          type: "number",
-          min: "0",
-          placeholder: dlCommon.mixed ? "разные" : "∞",
-          value: dlCommon.value,
-        }) as HTMLInputElement;
-        const ul = el("input", {
-          type: "number",
-          min: "0",
-          placeholder: ulCommon.mixed ? "разные" : "∞",
-          value: ulCommon.value,
-        }) as HTMLInputElement;
-        const apply = el("button", { type: "button", className: "btn btn--sm btn--primary" }, [
-          "Применить",
-        ]);
-        apply.disabled = link.engines.length === 0;
-        apply.addEventListener("click", async () => {
-          apply.disabled = true;
-          try {
-            const out = await fetchJson<{ saved: number; applied: number; name: string }>(
-              `/network/links/${encodeURIComponent(link.id)}/limits`,
-              {
-                method: "POST",
-                body: JSON.stringify({
-                  download_limit: parse(dl.value),
-                  upload_limit: parse(ul.value),
-                }),
-              },
-            );
-            showToast(`Лимиты ${out.name}: сохранено ${out.saved}, онлайн ${out.applied}`);
-            await reload();
-            await reloadEngineLimitsPanel?.();
-          } catch (err) {
-            showToast(err instanceof Error ? err.message : String(err), true);
-          } finally {
-            apply.disabled = link.engines.length === 0;
-          }
-        });
-        const controls = el("div", { className: "engine-limits__controls" }, [
-          el("label", { className: "limits-form__field" }, ["↓ КБ/с", dl]),
-          el("label", { className: "limits-form__field" }, ["↑ КБ/с", ul]),
-          apply,
-        ]);
-        row.append(meta, controls);
-        list.append(row);
-      }
-    } catch (e) {
-      list.replaceChildren(el("p", { className: "field__hint" }, [e instanceof Error ? e.message : String(e)]));
+function mountLimitSections(batch: HTMLElement): HTMLElement {
+  const tabs = el("div", { className: "batch-actions limit-tabs" });
+  const root = el("div", { className: "limit-sections" }, [tabs]);
+  const sections: [string, HTMLElement[]][] = [
+    ["Скорость", [el("div", { className: "limit-hint" }, [
+      "Каждый выбранный движок получит указанный лимит. Он сохранится после перезапуска.",
+    ]), batch, mountGlobalLimitsPanel()]],
+    ["Квоты по меткам", [mountQuotasPanel()]],
+    ["Сеть и соединения", [mountNetSettingsPanel(), mountAnnounceSettingsPanel(), mountUnchokeSettingsPanel(), mountPrivateMaintenancePanel()]],
+  ];
+  if (isAdmin()) sections.push(["Загрузка и очереди", [mountUploadLimitsPanel(), mountWorkQueuesPanel()]]);
+  const panes = sections.map(([title, panels]) => {
+    const button = el("button", { type: "button", className: "btn btn--sm" }, [title]);
+    const pane = el("div", { className: "limit-section" }, panels);
+    tabs.append(button);
+    root.append(pane);
+    button.onclick = () => select(button);
+    return { button, pane };
+  });
+  function select(target: HTMLElement) {
+    for (const { button, pane } of panes) {
+      button.setAttribute("aria-pressed", String(button === target));
+      pane.hidden = button !== target;
     }
-  };
-
-  void reload();
-  return panel;
-}
-
-function mountEngineLimitsPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  const head = el("div", { className: "panel__head panel__head--with-action" }, ["Лимиты движков"]);
-  panel.append(head);
-
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Постоянные лимиты сессии каждого движка (КБ/с, 0 = без ограничения). Сохраняются и переживают перезапуск движка.",
-  ]);
-  const list = el("div", { className: "keys-list" });
-  body.append(hint, list);
-  panel.append(body);
-
-  const toKb = (v?: number | null) => (v && v > 0 ? String(Math.round(v / 1024)) : "");
-
-  const reload = async () => {
-    try {
-      const engines = await fetchJson<EngineOut[]>("/engines");
-      list.replaceChildren();
-      if (engines.length === 0) {
-        list.append(el("p", { className: "field__hint" }, ["Движков нет"]));
-        return;
-      }
-      for (const e of engines) {
-        const row = el("div", { className: `key-row${e.online === false ? " key-row--off" : ""}` });
-        const free = e.disk_free != null ? `своб. ${fmtBytes(e.disk_free)}` : "место неизв.";
-        const off = e.online === false ? " · офлайн" : "";
-        const meta = el("div", { className: "key-row__meta" }, [
-          el("span", { className: "key-row__name" }, [e.id]),
-          el("span", { className: "key-row__sub" }, [`${free}${off}`]),
-        ]);
-        const dl = el("input", {
-          type: "number",
-          min: "0",
-          placeholder: "∞",
-          value: toKb(e.download_limit),
-        }) as HTMLInputElement;
-        const ul = el("input", {
-          type: "number",
-          min: "0",
-          placeholder: "∞",
-          value: toKb(e.upload_limit),
-        }) as HTMLInputElement;
-        const apply = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["ОК"]);
-        const parse = (s: string) => {
-          const n = Number(s.trim());
-          return Number.isFinite(n) && n > 0 ? Math.round(n * 1024) : 0;
-        };
-        apply.addEventListener("click", async () => {
-          apply.disabled = true;
-          try {
-            await fetchJson(`/engines/${encodeURIComponent(e.id)}/limits`, {
-              method: "POST",
-              body: JSON.stringify({ download_limit: parse(dl.value), upload_limit: parse(ul.value) }),
-            });
-            showToast(`Лимиты движка ${e.id} применены`);
-            await reload();
-          } catch (err) {
-            showToast(err instanceof Error ? err.message : String(err), true);
-          } finally {
-            apply.disabled = false;
-          }
-        });
-        const controls = el("div", { className: "engine-limits__controls" }, [
-          el("label", { className: "limits-form__field" }, ["↓ КБ/с", dl]),
-          el("label", { className: "limits-form__field" }, ["↑ КБ/с", ul]),
-          apply,
-        ]);
-        row.append(meta, controls);
-        list.append(row);
-      }
-    } catch (e) {
-      list.replaceChildren(el("p", { className: "field__hint" }, [e instanceof Error ? e.message : String(e)]));
-    }
-  };
-
-  head.append(refreshIconBtn(() => void reload()));
-  reloadEngineLimitsPanel = reload;
-  void reload();
-  return panel;
+  }
+  select(panes[0].button);
+  return root;
 }
 
 type QuotaItem = {
@@ -11819,8 +11832,7 @@ function mountSettingsShell(root: HTMLElement): void {
   };
   const statsHost = el("div", { id: "settings-session-host" });
 
-  const globalLimits = canWrite() ? mountGlobalLimitsPanel() : null;
-  if (globalLimits) globalLimits.setAttribute("open", "");
+  const batch = canWrite() ? mountBatchLimits() : null;
 
   const tabDefs: { id: SettingsTab; label: string; visible: boolean; panels: () => HTMLElement[] }[] = [
     {
@@ -11845,24 +11857,7 @@ function mountSettingsShell(root: HTMLElement): void {
       id: "limits",
       label: "Лимиты",
       visible: canWrite(),
-      panels: () => {
-        const heading = (text: string) => el("h2", { className: "settings-group-title" }, [text]);
-        const out: HTMLElement[] = [heading("Каналы и общая скорость")];
-        if (canWrite()) out.push(mountWanLimitsPanel());
-        if (globalLimits) out.push(globalLimits);
-        out.push(
-          heading("Движки и квоты"),
-          mountEngineLimitsPanel(),
-          mountQuotasPanel(),
-          heading("Сеть и соединения"),
-          mountNetSettingsPanel(),
-          mountAnnounceSettingsPanel(),
-          mountUnchokeSettingsPanel(),
-        );
-        if (isAdmin()) out.push(heading("Очереди и загрузка"), mountUploadLimitsPanel(), mountWorkQueuesPanel());
-        out.push(mountPrivateMaintenancePanel());
-        return out;
-      },
+      panels: () => batch ? [mountLimitSections(batch.root)] : [],
     },
     {
       id: "maint",
@@ -11933,6 +11928,7 @@ function mountSettingsShell(root: HTMLElement): void {
   let current: SessionStats | null = null;
   let lastFrame = 0;
   const paint = () => {
+    if (current) batch?.updateSpace(current);
     const bar = mountSessionBar(current && { ...current, total_size: lastTotalContentSize ?? current.total_size });
     const fields = ".stat-chip__value, .stat-chip__label";
     const old = statsHost.querySelectorAll(fields);
