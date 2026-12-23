@@ -1,0 +1,52 @@
+import { expect, test } from "@playwright/test";
+
+if (process.env.TEST_CHROMIUM) test.use({ launchOptions: { executablePath: process.env.TEST_CHROMIUM } });
+
+test("maintenance groups, search, dialogs and backup selection", async ({ page }) => {
+  test.skip(!process.env.PLAYWRIGHT_BASE_URL);
+  const writes: string[] = [];
+  const items = Array.from({ length: 16 }, (_, i) => ({
+    filename: "db-" + i + ".dump", size: 1048576,
+    created_at: new Date(2026, 11, 10 + Math.min(i, 14), i === 15 ? 8 : 3).toISOString(),
+  }));
+  await page.routeWebSocket("**/api/v1/ws", () => {});
+  await page.route("**/api/v1/**", async route => {
+    const req = route.request();
+    if (req.method() !== "GET") writes.push(req.url());
+    const data: Record<string, unknown> = {
+      "/auth/me": { role: "admin", name: "admin" }, "/network/links": { links: [] },
+      "/speed-policy": { revision: 0, policy: {}, pending: [], history: [], now: 0 },
+      "/components": { available: true, components: ["api","db","queue_worker","redis"].map(service =>
+        ({ service, state: "running", status: "Up" })) },
+      "/engines/registry": "a1 a2 a3 b1 b2 b3 b4 b5 b6 c1".split(" ").map(id =>
+        ({ id, url: "https://example.org", enabled: true, in_pool: true, stale: id === "b3", source: "static" })),
+      "/backups": { available: true, dir: "/backup", age_hours: 2, items },
+    };
+    await route.fulfill({ json: data[new URL(req.url()).pathname.slice(7)] ?? [] });
+  });
+  await page.goto("/settings");
+  await page.setViewportSize({width: 1280, height: 1100});
+  await page.getByRole("tab", { name: "Обслуживание" }).click();
+  await expect(page.locator(".ops-group")).toHaveCount(3);
+  await expect(page.locator(".ops-detail")).toContainText("db-15.dump");
+  await expect(page.locator(".ops-timeline [aria-pressed=true]")).toBeInViewport({ ratio: 0.98 });
+  await page.locator(".ops input").fill("B3");
+  await expect(page.locator(".ops-group:visible button:visible")).toHaveCount(1);
+  await page.locator(".ops-group .is-down").click();
+  await expect(page.locator("dialog")).toContainText("Дорегистрировать");
+  await page.keyboard.press("Escape");
+  await page.locator(".ops input").fill("");
+  await page.locator(".ops-job").filter({hasText:"Перезапустить"}).click();
+  await page.locator("dialog").getByText("Redis").click();
+  page.on("dialog", dialog => dialog.dismiss());
+  await page.locator("dialog").getByText("Перезапустить").click();
+  await page.keyboard.press("Escape");
+  await page.locator(".ops-detail select").selectOption({index: 1});
+  await expect(page.locator(".ops-detail .key-row")).toContainText("db-14.dump");
+  await page.locator(".ops-detail").getByText("Удалить").click();
+  await page.locator(".ops-timeline button").first().click();
+  await expect(page.locator(".ops-detail")).toContainText("db-0.dump");
+  await page.setViewportSize({ width: 390, height: 850 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(writes).toEqual([]);
+});

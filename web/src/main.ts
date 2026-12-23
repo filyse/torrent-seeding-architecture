@@ -9749,20 +9749,65 @@ function formatJobResult(job: string, res: JobResultOut): string {
   return "готово";
 }
 
-function mountComponentsPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  const head = el("div", { className: "panel__head panel__head--with-action" }, [
-    "Перезагрузка компонентов",
-  ]);
-  panel.append(head);
+function maintenanceDialog(title: string, content: HTMLElement) {
+  const close = el("button", { type: "button", className: "btn btn--sm" }, ["Закрыть"]);
+  const dialog = document.createElement("dialog");
+  dialog.className = "ops-dialog";
+  dialog.setAttribute("aria-label", title);
+  dialog.append(el("div", { className: "ops-head" }, [el("strong", {}, [title]), close]), content);
+  close.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
 
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Перезапуск контейнеров сервиса. Движки перезапускаются отдельно — в «Реестре движков» ниже.",
+function mountOperations() {
+  const search = el("input", { type: "search", placeholder: "Найти действие, движок или сервис" }) as HTMLInputElement;
+  search.setAttribute("aria-label", search.placeholder);
+  const summary = el("span", { className: "field__hint" });
+  const empty = el("p", { className: "field__hint" }, ["Ничего не найдено"]);
+  const side = el("div", { className: "ops-side" });
+  const jobs = mountMaintenancePanel(() => {
+    const choices = el("div", { className: "ops-services" });
+    for (const service of side.querySelectorAll<HTMLButtonElement>(".ops-services button")) {
+      const choice = el("button", { type: "button", className: "btn" }, [service.textContent ?? ""]);
+      choice.onclick = () => {
+        choices.closest("dialog")?.close();
+        service.click();
+      };
+      choices.append(choice);
+    }
+    if (!choices.childElementCount) choices.textContent = "Перезапуск недоступен";
+    maintenanceDialog("Выберите компонент", choices);
+  });
+  const panel = el("section", { className: "panel ops" }, [
+    el("div", { className: "ops-head" }, [el("strong", {}, ["Центр управления"]), summary]),
+    search, empty, el("div", { className: "ops-grid" }, [jobs, side]),
   ]);
-  const list = el("div", { className: "keys-list" });
-  body.append(hint, list);
-  panel.append(body);
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    const targets = Array.from(panel.querySelectorAll<HTMLElement>("[data-op]"));
+    for (const item of targets) item.hidden = !item.dataset.op?.toLowerCase().includes(query);
+    for (const group of side.querySelectorAll<HTMLElement>(".ops-group")) {
+      group.hidden = !group.querySelector("button:not([hidden])");
+    }
+    empty.hidden = !query || targets.some(t => !t.hidden);
+    summary.textContent = [".ops-services", ".ops-engines"].map((sel, i) => {
+      const buttons = side.querySelectorAll(sel + " button");
+      return buttons.length ? (i ? "Движки без ошибок " : "Компоненты ") +
+        side.querySelectorAll(sel + " .is-up").length + "/" + buttons.length : "";
+    }).filter(Boolean).join(" · ");
+  }
+  side.append(mountEngineRegistryPanel(filter), mountComponentsPanel(filter));
+  search.oninput = filter;
+  filter();
+  return panel;
+}
+
+function mountComponentsPanel(updated: () => void): HTMLElement {
+  const head = el("div", { className: "ops-head ops-label" }, ["Компоненты"]);
+  const list = el("div", { className: "ops-services" });
+  const panel = el("section", {}, [head, list]);
 
   const LABELS: Record<string, string> = {
     api: "API",
@@ -9818,12 +9863,18 @@ function mountComponentsPanel(): HTMLElement {
         if (!c) btn.disabled = true;
         btn.addEventListener("click", () => void restart(svc, btn));
         row.append(meta, el("div", { className: "btn-row" }, [btn]));
-        list.append(row);
+        const tile = el("button", { type: "button", className: running ? "is-up" : "is-down",
+          title: c?.status ?? "Контейнер не найден" }, [LABELS[svc]]);
+        tile.dataset.op = svc + " " + LABELS[svc];
+        tile.onclick = () => maintenanceDialog("Компонент", row);
+        list.append(tile);
       }
     } catch (e) {
       list.replaceChildren(
         el("p", { className: "field__hint" }, [e instanceof Error ? e.message : String(e)]),
       );
+    } finally {
+      updated();
     }
   };
 
@@ -9832,17 +9883,10 @@ function mountComponentsPanel(): HTMLElement {
   return panel;
 }
 
-function mountMaintenancePanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Очередь задач"]));
-  const body = el("div", { className: "panel__body" });
-  body.append(
-    el("p", { className: "field__hint" }, [
-      "Ручной запуск фоновых задач (очередь ARQ). Восстановление перечитывает раздачи из БД " +
-        "и заново заводит их на движках — полезно после сбоя или потери сессии движка.",
-    ]),
-  );
-
+function mountMaintenancePanel(pickService: () => void): HTMLElement {
+  const panel = el("section", { className: "ops-jobs" }, [
+    el("div", { className: "ops-label" }, ["Что нужно сделать?"]),
+  ]);
   const out = el("div", { className: "field__hint job-result" }, [""]);
 
   const run = async (path: string, label: string, btn: HTMLButtonElement) => {
@@ -9882,19 +9926,33 @@ function mountMaintenancePanel(): HTMLElement {
   });
 
   const syncRuntime = el("button", { type: "button", className: "btn btn--sm" }, [
-    "Сверить runtime с БД",
+    "Сверить раздачи с БД",
   ]);
   syncRuntime.addEventListener("click", () => void run("/jobs/sync-runtime", "Сверка runtime", syncRuntime));
 
   const healthCheck = el("button", { type: "button", className: "btn btn--sm" }, [
-    "Проверить здоровье движков",
+    "Проверить движки",
   ]);
   healthCheck.addEventListener("click", () =>
     void run("/jobs/engine-health-check", "Проверка движков", healthCheck),
   );
 
-  body.append(el("div", { className: "btn-row" }, [restoreAll, syncRuntime, healthCheck]), out);
-  panel.append(body);
+  const restart = el("button", { type: "button" }, ["Перезапустить компонент"]);
+  restart.onclick = pickService;
+  for (const [button, symbol, hint] of [
+    [healthCheck, "⌁", "Проверить доступность всех движков"],
+    [syncRuntime, "⇄", "Сопоставить состояние движков с записями в базе"],
+    [restart, "↻", "Выбрать сервис для перезапуска"],
+    [restoreAll, "↶", "Заново загрузить раздачи из БД на все движки"],
+  ] as const) {
+    button.className = "ops-job";
+    button.dataset.op = button.textContent + " " + hint;
+    button.replaceChildren(el("span", {}, [symbol]), el("span", {}, [
+      el("strong", {}, [button.textContent ?? ""]), el("small", {}, [hint]),
+    ]));
+    panel.append(button);
+  }
+  panel.append(out);
   return panel;
 }
 
@@ -10058,18 +10116,10 @@ function showEngineDetailModal(engineId: string, engineName: string, component?:
   })();
 }
 
-function mountEngineRegistryPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  const head = el("div", { className: "panel__head panel__head--with-action" }, ["Реестр движков"]);
-  panel.append(head);
-
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Все известные движки (статические + саморегистрирующиеся), их доступность и время последнего отклика.",
-  ]);
-  const list = el("div", { className: "keys-list" });
-  body.append(hint, list);
-  panel.append(body);
+function mountEngineRegistryPanel(updated: () => void): HTMLElement {
+  const head = el("div", { className: "ops-head ops-label" }, ["Движки"]);
+  const list = el("div", { className: "ops-engines" });
+  const panel = el("section", {}, [head, list]);
 
   const fmtAge = (s: number | null) => {
     if (s == null) return "никогда";
@@ -10132,12 +10182,14 @@ function mountEngineRegistryPanel(): HTMLElement {
         list.append(el("p", { className: "field__hint" }, ["Движков нет"]));
         return;
       }
+      const groups = new Map<string, HTMLElement>();
+      rows.sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
       for (const e of rows) {
         const offline = e.stale || !e.in_pool;
         const row = el("div", { className: `key-row${offline ? " key-row--off" : ""}` });
         const tags: string[] = [e.source];
         if (e.in_pool) tags.push("в пуле");
-        if (e.stale) tags.push("протух");
+        if (e.stale) tags.push("устаревший отклик");
         if (!e.enabled) tags.push("выключен");
         const meta = el("div", { className: "key-row__meta" }, [
           el("span", { className: "key-row__name" }, [
@@ -10185,16 +10237,40 @@ function mountEngineRegistryPanel(): HTMLElement {
           el("div", { className: "btn-row" }, [probeBtn, restoreBtn, registerBtn, restartBtn]),
           connOut,
         );
-        list.append(row);
+        const prefix = e.id.match(/^[a-z]+/i)?.[0].toUpperCase() ?? "#";
+        let group = groups.get(prefix);
+        if (!group) {
+          group = el("div", { className: "ops-group" }, [el("span", {}, [prefix])]);
+          groups.set(prefix, group);
+          list.append(group);
+        }
+        const tile = el("button", { type: "button", title: tags.join(" · "),
+          className: offline || !e.enabled ? "is-down" : "is-up" }, [e.id]);
+        tile.dataset.op = e.id + " движок";
+        tile.onclick = () => maintenanceDialog("Движок " + e.id, row);
+        group.append(tile);
       }
     } catch (e) {
       list.replaceChildren(el("p", { className: "field__hint" }, [e instanceof Error ? e.message : String(e)]));
+    } finally {
+      updated();
     }
   };
 
   head.append(refreshIconBtn(() => void reload()));
   void reload();
   return panel;
+}
+
+function revealBackupDay(tile: HTMLElement) {
+  requestAnimationFrame(() => {
+    const strip = tile.parentElement;
+    if (!strip || !strip.clientWidth) return;
+    const bounds = strip.getBoundingClientRect();
+    const day = tile.getBoundingClientRect();
+    if (day.right > bounds.right) strip.scrollLeft += Math.ceil(day.right - bounds.right);
+    if (day.left < bounds.left) strip.scrollLeft -= Math.ceil(bounds.left - day.left);
+  });
 }
 
 function mountBackupsPanel(): HTMLElement {
@@ -10278,7 +10354,18 @@ function mountBackupsPanel(): HTMLElement {
         list.append(el("p", { className: "field__hint" }, ["Пока нет ни одной копии"]));
         return;
       }
-      for (const b of data.items) {
+      const days = new Map<string, BackupItem[]>();
+      for (const item of [...data.items].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+        const day = new Date(item.created_at).toLocaleDateString("ru-RU");
+        if (!days.has(day)) days.set(day, []);
+        days.get(day)!.push(item);
+      }
+      const timeline = el("div", { className: "ops-timeline" });
+      const detail = el("div", { className: "ops-detail" });
+      const fileRow = el("div");
+      list.append(timeline, detail);
+      const showFile = (b: BackupItem) => {
+
         const row = el("div", { className: "key-row" });
         const when = new Date(b.created_at).toLocaleString("ru-RU");
         row.append(
@@ -10294,10 +10381,41 @@ function mountBackupsPanel(): HTMLElement {
         const delBtn = el("button", { type: "button", className: "btn btn--sm btn--danger" }, ["Удалить"]);
         delBtn.addEventListener("click", () => void doDelete(b, delBtn));
         row.append(el("div", { className: "btn-row" }, [dlBtn, restoreBtn, delBtn]));
-        list.append(row);
+        fileRow.replaceChildren(row);
+      };
+      for (const [day, items] of days) {
+        const last = items[items.length - 1];
+        const date = new Date(last.created_at);
+        const tile = el("button", { type: "button", title: day }, [
+          date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }),
+          el("small", {}, [items.length > 1 ? items.length + " шт." :
+            date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })]),
+        ]);
+        tile.onclick = () => {
+          timeline.querySelector("[aria-pressed=true]")?.setAttribute("aria-pressed", "false");
+          tile.setAttribute("aria-pressed", "true");
+          revealBackupDay(tile);
+          detail.replaceChildren(fileRow);
+          showFile(last);
+          if (items.length > 1) {
+            const files = el("select", { className: "select" }) as HTMLSelectElement;
+            files.setAttribute("aria-label", "Копия за " + day);
+            for (const item of [...items].reverse()) {
+              files.append(new Option(new Date(item.created_at).toLocaleTimeString("ru-RU") + " · " + item.filename, item.filename));
+            }
+            files.onchange = () => {
+              showFile(items[items.length - 1 - files.selectedIndex]);
+            };
+            detail.prepend(files);
+          }
+        };
+        timeline.append(tile);
+        if (timeline.children.length === days.size) tile.click();
       }
+
     } catch (e) {
       status.replaceChildren();
+      list.replaceChildren();
       hint.textContent = e instanceof Error ? e.message : String(e);
     }
   };
@@ -11901,9 +12019,7 @@ function mountSettingsShell(root: HTMLElement): void {
       label: "Обслуживание",
       visible: isAdmin(),
       panels: () => [
-        mountComponentsPanel(),
-        mountMaintenancePanel(),
-        mountEngineRegistryPanel(),
+        mountOperations(),
         mountBackupsPanel(),
       ],
     },
@@ -11937,6 +12053,10 @@ function mountSettingsShell(root: HTMLElement): void {
       const pane = panes[t.id];
       const btn = buttons[t.id];
       if (pane) pane.hidden = !on;
+      if (on && t.id === "maint" && pane) {
+        const selected = pane.querySelector<HTMLElement>(".ops-timeline [aria-pressed=true]");
+        if (selected) revealBackupDay(selected);
+      }
       if (btn) {
         btn.classList.toggle("is-active", on);
         btn.setAttribute("aria-selected", on ? "true" : "false");
