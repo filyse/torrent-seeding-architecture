@@ -30,6 +30,19 @@ test("maintenance groups, search, dialogs and backup selection", async ({ page }
   await expect(page.locator(".ops-group")).toHaveCount(3);
   await expect(page.locator(".ops-detail")).toContainText("db-15.dump");
   await expect(page.locator(".ops-timeline [aria-pressed=true]")).toBeInViewport({ ratio: 0.98 });
+  const strip = page.locator(".ops-timeline");
+  const offset = () => strip.evaluate(node => node.scrollLeft);
+  const end = await offset();
+  expect(end).toBeGreaterThan(0);
+  await strip.locator("button[aria-pressed=true]").hover();
+  await page.mouse.wheel(0, -120);
+  await expect.poll(offset).toBeLessThan(end);
+  await page.mouse.wheel(0, 120);
+  await expect.poll(offset).toBe(end);
+  await expect(page.locator(".ops-detail .key-row")).toContainText("db-15.dump");
+  expect(await strip.evaluate(node => node.dispatchEvent(
+    new WheelEvent("wheel", { deltaY: 120, cancelable: true })
+  ))).toBe(true);
   await page.locator(".ops input").fill("B3");
   await expect(page.locator(".ops-group:visible button:visible")).toHaveCount(1);
   await page.locator(".ops-group .is-down").click();

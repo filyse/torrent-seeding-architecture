@@ -10361,6 +10361,15 @@ function mountBackupsPanel(): HTMLElement {
         days.get(day)!.push(item);
       }
       const timeline = el("div", { className: "ops-timeline" });
+      timeline.addEventListener("wheel", (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || !event.deltaY ||
+            Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+        const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 :
+          event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? timeline.clientWidth : 1;
+        const before = timeline.scrollLeft;
+        timeline.scrollLeft += event.deltaY * unit;
+        if (timeline.scrollLeft !== before) event.preventDefault();
+      }, { passive: false });
       const detail = el("div", { className: "ops-detail" });
       const fileRow = el("div");
       list.append(timeline, detail);
