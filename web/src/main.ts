@@ -3428,11 +3428,13 @@ function mountLimitSections(batch: HTMLElement): HTMLElement {
       "Выберите движки или общий лимит WAN. В таблице указаны постоянные лимиты в КБ/с.",
     ]), batch]],
     ["Квоты по меткам", [mountQuotasPanel()]],
-    ["Сеть и соединения", [el("div", { className: "panel network-settings" }, [
+    ["Сеть и соединения", [el("div", { className: "panel limit-panel network-settings" }, [
       mountNetSettingsPanel(), mountAnnounceSettingsPanel(), mountUnchokeSettingsPanel(), mountPrivateMaintenancePanel(),
     ])]],
   ];
-  if (isAdmin()) sections.push(["Загрузка и очереди", [mountUploadLimitsPanel(), mountWorkQueuesPanel()]]);
+  if (isAdmin()) sections.push(["Загрузка и очереди", [
+    el("div", { className: "panel limit-panel limit-editor" }, [mountUploadLimitsPanel(), mountWorkQueuesPanel()]),
+  ]]);
   const panes = sections.map(([title, panels]) => {
     const button = el("button", { type: "button", className: "btn btn--sm" }, [title]);
     const pane = el("div", { className: "limit-section" }, panels);
@@ -3466,7 +3468,13 @@ const GIB = 1024 * 1024 * 1024;
 
 type NetSettingsOut = { dht: boolean; pex: boolean; lsd: boolean; applied?: number; errors?: number };
 
-function networkRow(title: string, hint: string, controls: HTMLElement, actions: HTMLElement[], result: HTMLElement) {
+function limitField(label: string, control: HTMLElement, range?: string) {
+  return el("label", { className: "limits-form__field" }, [
+    label, control, ...(range ? [el("span", { className: "limit-range" }, [range])] : []),
+  ]);
+}
+
+function limitRow(title: string, hint: string, controls: HTMLElement, actions: HTMLElement[], result: HTMLElement) {
   result.setAttribute("role", "status");
   return el("section", { className: "network-row" }, [
     el("div", {}, [el("strong", {}, [title]), el("p", { className: "field__hint" }, [hint])]),
@@ -3524,7 +3532,7 @@ function mountNetSettingsPanel(): HTMLElement {
   }).catch(() => {
     result.textContent = "Не удалось загрузить настройки поиска пиров. Обновите страницу.";
   });
-  return networkRow("Поиск пиров", "На всех движках, кроме приватных раздач.",
+  return limitRow("Поиск пиров", "На всех движках, кроме приватных раздач.",
     el("div", { className: "net-toggles" }, toggles.map(t => t.row)),
     [el("span", { className: "field__hint" }, ["Автосохранение"])], result);
 }
@@ -3586,7 +3594,7 @@ function mountAnnounceSettingsPanel(): HTMLElement {
       /* ignore */
     }
   })();
-  return networkRow("Анонсер", "Только для новых .torrent. Пустой адрес отключает трекер.",
+  return limitRow("Анонсер", "Только для новых .torrent. Пустой адрес отключает трекер.",
     el("label", { className: "limits-form__field" }, ["Адрес трекера", input]), [saveBtn, clearBtn], result);
 }
 
@@ -3649,7 +3657,7 @@ function mountUnchokeSettingsPanel(): HTMLElement {
     }
   })();
 
-  return networkRow("Слоты отдачи", "Общие для каждого движка. −1 включает автоматический выбор.",
+  return limitRow("Слоты отдачи", "Общие для каждого движка. −1 включает автоматический выбор.",
     el("div", { className: "limits-form" }, [
       el("label", { className: "limits-form__field" }, ["Слоты", slots]),
       el("label", { className: "limits-form__field" }, ["Алгоритм", algo]),
@@ -3659,12 +3667,6 @@ function mountUnchokeSettingsPanel(): HTMLElement {
 type UploadLimitsOut = { max_parallel_uploads: number; chunk_concurrency: number };
 
 function mountUploadLimitsPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Загрузка файлов"]));
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Сколько файлов и чанков одновременно шлёт браузер. На HDD (b*) лучше 1 активная загрузка и 2–4 чанка, иначе диск начнёт трещать. Менять может только admin; очередь подхватывает сразу после сохранения.",
-  ]);
   const parallelInput = el("input", {
     type: "number",
     min: "1",
@@ -3722,16 +3724,12 @@ function mountUploadLimitsPanel(): HTMLElement {
     }
   });
 
-  body.append(
-    hint,
-    el("div", { className: "limits-form" }, [
-      el("label", { className: "limits-form__field" }, ["Параллельных файлов (1–8)", parallelInput]),
-      el("label", { className: "limits-form__field" }, ["Чанков на файл (1–8)", chunkInput]),
-      saveBtn,
-    ]),
-    result,
-  );
-  panel.append(body);
+  const panel = limitRow("Загрузка файлов",
+    "Для HDD рекомендуем один файл и 2–4 чанка. Очередь учтёт изменения сразу после сохранения.",
+    el("div", { className: "limit-fields" }, [
+      limitField("Файлов одновременно", parallelInput, "1–8"),
+      limitField("Чанков на файл", chunkInput, "1–8"),
+    ]), [saveBtn], result);
   void load();
   return panel;
 }
@@ -3745,12 +3743,6 @@ type WorkQueuesOut = {
 };
 
 function mountWorkQueuesPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  panel.append(el("div", { className: "panel__head" }, ["Очереди переноса и проверки"]));
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "SSD: перенос и проверка считаются отдельно. HDD: одна очередь на диск — перенос, сборка загрузки и проверка делят слоты. Перенос и сборка встают впереди ожидающих проверок, уже начатая проверка дочитывается. Менять может только admin.",
-  ]);
   const migrateInput = el("input", {
     type: "number",
     min: "1",
@@ -3807,17 +3799,13 @@ function mountWorkQueuesPanel(): HTMLElement {
     }
   });
 
-  body.append(
-    hint,
-    el("div", { className: "limits-form" }, [
-      el("label", { className: "limits-form__field" }, ["SSD: переносов с движка и на движок (1–16)", migrateInput]),
-      el("label", { className: "limits-form__field" }, ["SSD: проверок на движке (1–8)", hashInput]),
-      el("label", { className: "limits-form__field" }, ["HDD: слотов диска (1–8)", diskInput]),
-      saveBtn,
-    ]),
-    result,
-  );
-  panel.append(body);
+  const panel = limitRow("Перенос и проверка",
+    "На SSD лимиты раздельные для каждого движка. На HDD перенос и сборка имеют приоритет перед ожидающими проверками и делят с ними слоты диска.",
+    el("div", { className: "limit-fields" }, [
+      limitField("SSD · переносы", migrateInput, "1–16"),
+      limitField("SSD · проверки", hashInput, "1–8"),
+      limitField("HDD · слоты", diskInput, "1–8"),
+    ]), [saveBtn], result);
   void (async () => {
     try {
       setAll(await fetchJson<WorkQueuesOut>("/settings/work-queues"));
@@ -3851,27 +3839,22 @@ function mountPrivateMaintenancePanel(): HTMLElement {
       btn.disabled = false;
     }
   });
-  return networkRow("Приватные трекеры", "Отключить DHT, PEX и LSD для существующих приватных раздач.",
+  return limitRow("Приватные трекеры", "Отключить DHT, PEX и LSD для существующих приватных раздач.",
     el("span"), [btn], result);
 }
 
 function mountQuotasPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  const head = el("div", { className: "panel__head panel__head--with-action" }, ["Квоты по меткам"]);
-  panel.append(head);
-
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, [
-    "Лимит суммарной отдачи на метку (ГиБ). При достижении активные раздачи метки ставятся на паузу; «Сбросить» обнуляет счётчик и возобновляет их.",
-  ]);
-
+  const panel = el("section", { className: "panel limit-panel limit-editor quota-editor" });
   const labelSelect = el("select", { className: "select" }) as HTMLSelectElement;
-  const quotaInput = el("input", { type: "number", min: "0", step: "0.1", placeholder: "ГиБ" }) as HTMLInputElement;
+  const quotaInput = el("input", { type: "number", min: "0", step: "0.1", placeholder: "0" }) as HTMLInputElement;
   const addBtn = el("button", { type: "button", className: "btn btn--sm btn--primary" }, ["Задать"]);
-  const form = el("div", { className: "keys-form" }, [labelSelect, quotaInput, addBtn]);
-  const list = el("div", { className: "keys-list" });
-  body.append(hint, form, list);
-  panel.append(body);
+  const list = el("div", { className: "quota-entries" });
+  const head = el("div", { className: "quota-heading" }, ["Установленные квоты"]);
+  panel.append(limitRow("Квота по метке",
+    "При достижении лимита отдачи активные раздачи метки встанут на паузу. Сброс обнулит счётчик и возобновит их.",
+    el("div", { className: "limit-fields" }, [
+      limitField("Метка", labelSelect), limitField("Лимит, ГиБ", quotaInput),
+    ]), [addBtn], el("p", { className: "field__hint" })), head, list);
 
   const loadLabels = async () => {
     try {
