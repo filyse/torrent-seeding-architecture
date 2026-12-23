@@ -86,3 +86,21 @@ test("cabinet fits narrow and wide screens", async ({ page }) => {
     }
   }
 });
+
+test("cabinet and settings share the back button position", async ({ page }) => {
+  await openCabinet(page);
+  await expect(page.locator(".cabinet-top .brand__mark")).toHaveCount(0);
+  const back = page.locator(".settings-header .back-link");
+  const positions = async () => {
+    const boxes = [];
+    for (const width of [390, 1280, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(back).toBeVisible();
+      boxes.push(await back.boundingBox());
+    }
+    return boxes;
+  };
+  const cabinet = await positions();
+  await page.goto("/settings");
+  expect(await positions()).toEqual(cabinet);
+});

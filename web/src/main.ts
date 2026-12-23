@@ -11806,8 +11806,7 @@ function cabinetPreview(): HTMLElement {
 function mountCabinetShell(root: HTMLElement): void {
   const me = currentMe;
   if (!me) return;
-  const header = el("header", { className: "cabinet-top" }, [
-    el("strong", {}, [brandMark(), "RelaySeed"]),
+  const header = el("header", { className: "settings-header cabinet-top" }, [
     navLink("К списку раздач", () => setHashList()),
   ]);
   const identity = () => el("div", { className: "cabinet-who" }, [
