@@ -9749,7 +9749,7 @@ function formatJobResult(job: string, res: JobResultOut): string {
   return "готово";
 }
 
-function maintenanceDialog(title: string, content: HTMLElement) {
+function settingsDialog(title: string, content: HTMLElement) {
   const close = el("button", { type: "button", className: "ops-close", title: "Закрыть" }, ["×"]);
   close.setAttribute("aria-label", "Закрыть");
   const dialog = document.createElement("dialog");
@@ -9774,7 +9774,7 @@ function maintenanceDialog(title: string, content: HTMLElement) {
 function confirmMaintenance(action: string, message: string): Promise<boolean> {
   const cancel = el("button", { type: "button", className: "btn" }, ["Отмена"]);
   const accept = el("button", { type: "button", className: "btn btn--danger" }, [action]);
-  const dialog = maintenanceDialog("Подтверждение действия", el("div", { className: "ops-confirm" }, [
+  const dialog = settingsDialog("Подтверждение действия", el("div", { className: "ops-confirm" }, [
     el("p", {}, [message]), el("div", { className: "btn-row" }, [cancel, accept]),
   ]));
   cancel.onclick = () => dialog.close();
@@ -9785,7 +9785,7 @@ function confirmMaintenance(action: string, message: string): Promise<boolean> {
   });
 }
 
-function maintenanceFact(label: string, value: string, state = "") {
+function settingsFact(label: string, value: string, state = "") {
   return el("div", { className: "ops-fact" }, [
     el("span", {}, [label]), el("strong", { className: state }, [value]),
   ]);
@@ -9808,7 +9808,7 @@ function mountOperations() {
       choices.append(choice);
     }
     if (!choices.childElementCount) choices.textContent = "Перезапуск недоступен";
-    maintenanceDialog("Выберите компонент", choices);
+    settingsDialog("Выберите компонент", choices);
   });
   const panel = el("section", { className: "panel ops" }, [
     el("div", { className: "ops-head" }, [el("strong", {}, ["Центр управления"]), summary]),
@@ -9883,7 +9883,7 @@ function mountComponentsPanel(updated: () => void): HTMLElement {
         const c = byService.get(svc);
         const running = c?.state === "running";
         const row = el("div", { className: "ops-content" });
-        const meta = maintenanceFact("Состояние", c?.status ?? "Контейнер не найден", running ? "good" : "bad");
+        const meta = settingsFact("Состояние", c?.status ?? "Контейнер не найден", running ? "good" : "bad");
         const btn = el("button", { type: "button", className: "btn btn--sm btn--danger" }, [
           "Перезапустить",
         ]) as HTMLButtonElement;
@@ -9893,7 +9893,7 @@ function mountComponentsPanel(updated: () => void): HTMLElement {
         const tile = el("button", { type: "button", className: running ? "is-up" : "is-down",
           title: c?.status ?? "Контейнер не найден" }, [LABELS[svc]]);
         tile.dataset.op = svc + " " + LABELS[svc];
-        tile.onclick = () => maintenanceDialog("Компонент · " + LABELS[svc], row);
+        tile.onclick = () => settingsDialog("Компонент · " + LABELS[svc], row);
         list.append(tile);
       }
     } catch (e) {
@@ -10219,12 +10219,12 @@ function mountEngineRegistryPanel(updated: () => void): HTMLElement {
         if (e.stale) tags.push("устаревший отклик");
         if (!e.enabled) tags.push("выключен");
         const meta = el("div", {}, [
-          maintenanceFact("Состояние", !e.enabled ? "Выключен" : e.stale ? "Устаревший отклик" :
+          settingsFact("Состояние", !e.enabled ? "Выключен" : e.stale ? "Устаревший отклик" :
             e.in_pool ? "В пуле" : "Вне пула", offline || !e.enabled ? "bad" : "good"),
-          maintenanceFact("Последний отклик", fmtAge(e.age_seconds)),
-          maintenanceFact("Регистрация", e.source === "dynamic" ? "Динамическая" :
+          settingsFact("Последний отклик", fmtAge(e.age_seconds)),
+          settingsFact("Регистрация", e.source === "dynamic" ? "Динамическая" :
             e.source === "static" ? "Статическая" : e.source),
-          maintenanceFact("Соединение", e.url.startsWith("https") ? "HTTPS · TLS" : "HTTP"),
+          settingsFact("Соединение", e.url.startsWith("https") ? "HTTPS · TLS" : "HTTP"),
         ]);
         const connOut = el("span", { className: "key-row__sub" }, [""]);
         const probeBtn = el("button", { type: "button", className: "btn btn--sm" }, [
@@ -10273,7 +10273,7 @@ function mountEngineRegistryPanel(updated: () => void): HTMLElement {
         const tile = el("button", { type: "button", title: tags.join(" · "),
           className: offline || !e.enabled ? "is-down" : "is-up" }, [e.id]);
         tile.dataset.op = e.id + " движок";
-        tile.onclick = () => maintenanceDialog("Движок " + e.id, row);
+        tile.onclick = () => settingsDialog("Движок " + e.id, row);
         group.append(tile);
       }
     } catch (e) {
@@ -10542,45 +10542,148 @@ function auditStatusClass(status: number): string {
   return "audit-status--ok";
 }
 
-function mountAuditPanel(): HTMLElement {
-  const panel = el("section", { className: "panel" });
-  const head = el("div", { className: "panel__head panel__head--with-action" }, ["Журнал действий"]);
-  panel.append(head);
+function auditBadge(status: number) {
+  const labels: Record<number, string> = {
+    200: "OK", 201: "Создано", 202: "Принято", 204: "Без содержимого",
+    400: "Ошибка запроса", 401: "Нужен вход", 403: "Нет доступа",
+    404: "Не найдено", 409: "Конфликт", 422: "Ошибка данных", 500: "Ошибка сервера",
+  };
+  const label = labels[status] ?? (status >= 400 ? "Ошибка" : status >= 300 ? "Перенаправление" : "Успешно");
+  return el("span", { className: "audit-status " + auditStatusClass(status) }, [status + " · " + label]);
+}
 
-  const body = el("div", { className: "panel__body" });
-  const hint = el("p", { className: "field__hint" }, ["Загрузка…"]);
-  const list = el("div", { className: "audit-list" });
-  body.append(hint, list);
-  panel.append(body);
+function openAuditEntry(entries: AuditItem[], index: number) {
+  const body = el("div", { className: "log-detail" });
+  const dialog = settingsDialog("Подробности записи", body);
+  dialog.classList.add("log-drawer");
+  const info = el("div", {});
+  info.setAttribute("aria-live", "polite");
+  const prev = el("button", { type: "button", className: "btn", title: "Предыдущая запись" }, ["←"]);
+  const next = el("button", { type: "button", className: "btn", title: "Следующая запись" }, ["→"]);
+  const copy = el("button", { type: "button", className: "btn" }, ["Скопировать запись"]);
+  const feedback = el("div", { role: "status", className: "field__hint" });
+  body.append(info, el("div", { className: "log-tools" }, [copy, prev, next]), feedback);
 
-  const reload = async () => {
+  function select(i: number) {
+    if (!entries[i]) return;
+    index = i;
+    const r = entries[i];
+    feedback.replaceChildren();
+    prev.disabled = i === 0;
+    next.disabled = i === entries.length - 1;
+    info.replaceChildren(
+      el("div", { className: "ops-head" }, [
+        el("span", { className: "field__hint" }, ["Запись №" + r.id]), auditBadge(r.status),
+      ]),
+      el("h3", {}, [r.summary || "Запрос к API"]),
+      settingsFact("Дата и время", r.created_at ? new Date(r.created_at).toLocaleString("ru-RU") : "—"),
+      settingsFact("Пользователь", r.actor || "—"),
+      settingsFact("Роль", r.role || "—"),
+      settingsFact("IP-адрес", r.ip || "—"),
+      el("div", { className: "log-request" }, [el("strong", {}, [r.method]), el("code", {}, [r.path])]),
+    );
+  }
+  prev.onclick = () => select(index - 1);
+  next.onclick = () => select(index + 1);
+  dialog.onkeydown = e => {
+    if (e.target instanceof HTMLTextAreaElement) return;
+    if (e.key === "ArrowLeft") select(index - 1);
+    if (e.key === "ArrowRight") select(index + 1);
+  };
+  copy.onclick = async () => {
+    const entry = entries[index];
+    const text = JSON.stringify(entry, null, 2);
     try {
-      const rows = await fetchJson<AuditItem[]>("/audit?limit=200");
-      hint.textContent = `Последние действия · записей: ${rows.length}`;
-      list.replaceChildren();
-      if (rows.length === 0) {
-        list.append(el("p", { className: "field__hint" }, ["Журнал пуст"]));
-        return;
-      }
-      for (const r of rows) {
-        const when = new Date(r.created_at).toLocaleString("ru-RU");
-        const row = el("div", { className: "audit-row" }, [
-          el("span", { className: `audit-status ${auditStatusClass(r.status)}` }, [String(r.status)]),
-          el("div", { className: "audit-row__meta" }, [
-            el("span", { className: "audit-row__summary" }, [r.summary]),
-            el("span", { className: "audit-row__sub" }, [
-              `${r.actor || "—"}${r.role ? ` (${r.role})` : ""} · ${when}${r.ip ? ` · ${r.ip}` : ""}`,
-            ]),
-          ]),
-        ]);
-        list.append(row);
-      }
-    } catch (e) {
-      hint.textContent = e instanceof Error ? e.message : String(e);
+      await navigator.clipboard.writeText(text);
+      if (entries[index] === entry) feedback.textContent = "Запись скопирована";
+    } catch {
+      if (entries[index] !== entry) return;
+      const field = document.createElement("textarea");
+      field.readOnly = true;
+      field.value = text;
+      feedback.replaceChildren("Скопируйте выделенный текст вручную", field);
+      field.select();
     }
   };
+  select(index);
+}
 
-  head.append(refreshIconBtn(() => void reload()));
+function mountAuditPanel(): HTMLElement {
+  const count = el("span", { className: "field__hint", role: "status" }, ["Загрузка…"]);
+  const query = el("input", { type: "search", placeholder: "Поиск по действию, IP, пути или ID" });
+  const actor = el("select", { className: "select" });
+  const result = el("select", { className: "select" });
+  query.setAttribute("aria-label", "Поиск по журналу");
+  actor.setAttribute("aria-label", "Пользователь");
+  result.setAttribute("aria-label", "Результат");
+  actor.append(new Option("Все пользователи", ""));
+  for (const [v, title] of [["", "Все результаты"], ["2", "Успешные"], ["3", "Перенаправления"], ["4", "Ошибки"]]) {
+    result.append(new Option(title, v));
+  }
+  const list = el("div", { className: "panel log-stream" });
+  const error = el("div", { role: "alert", className: "log-error" });
+  const panel = el("section", { className: "log-view" }, [
+    el("div", { className: "ops-head" }, [
+      el("strong", {}, ["Журнал действий"]), count, refreshIconBtn(() => void reload()),
+    ]),
+    el("div", { className: "log-tools" }, [query, actor, result]), error, list,
+  ]);
+  let rows: AuditItem[] = [];
+  function render() {
+    const term = query.value.trim().toLowerCase().replace(/^№/, "");
+    const filtered = rows.filter(r =>
+      (!actor.value || r.actor === actor.value) &&
+      (!result.value || Math.min(Math.floor(r.status / 100), 4) === Number(result.value)) &&
+      (!term || [r.id, r.actor, r.role, r.ip, r.method, r.path, r.summary, r.status].join(" ").toLowerCase().includes(term)));
+    count.textContent = `Показано ${filtered.length} из ${rows.length} · последние 200 действий`;
+    list.replaceChildren();
+    if (!filtered.length) list.append(el("p", { className: "field__hint" }, [
+      rows.length ? "По этим фильтрам записей нет" : "Журнал пуст",
+    ]));
+    let day = "";
+    filtered.forEach((r, i) => {
+      const date = r.created_at ? new Date(r.created_at) : null;
+      const label = date?.toLocaleDateString("ru-RU", {
+        day: "numeric", month: "long", year: "numeric", weekday: "long",
+      }) ?? "Дата неизвестна";
+      if (day !== label) {
+        list.append(el("h3", {}, [label]));
+        day = label;
+      }
+      const button = el("button", { type: "button", className: "log-entry" }, [
+        el("time", {}, [date?.toLocaleTimeString("ru-RU") ?? "—"]),
+        el("span", { className: "log-dot " + auditStatusClass(r.status) }),
+        el("span", { className: "log-caption" }, [
+          el("strong", {}, [r.summary || "Запрос к API"]),
+          el("small", {}, [[r.actor || "—", r.method + " " + r.path].join(" · ")]),
+        ]),
+        auditBadge(r.status),
+      ]);
+      button.onclick = () => openAuditEntry(filtered, i);
+      list.append(button);
+    });
+  }
+  query.oninput = actor.onchange = result.onchange = render;
+  let loading = false;
+  async function reload() {
+    if (loading) return;
+    loading = true;
+    try {
+      rows = await fetchJson<AuditItem[]>("/audit?limit=200");
+      const selected = actor.value;
+      const names = [...new Set(rows.map(r => r.actor).filter(Boolean))].sort();
+      actor.replaceChildren(new Option("Все пользователи", ""), ...names.map(n => new Option(n, n)));
+      if (names.includes(selected)) actor.value = selected;
+      repaintSelectLabel(actor);
+      error.textContent = "";
+      render();
+    } catch (e) {
+      count.textContent = "Не удалось обновить журнал";
+      error.textContent = e instanceof Error ? e.message : String(e);
+    } finally {
+      loading = false;
+    }
+  }
   void reload();
   return panel;
 }
