@@ -6771,10 +6771,8 @@ body:has(.login-overlay) {
 body[data-view="cabinet"] {
   --cabinet-bg: color-mix(in srgb, var(--surface) 96%, var(--accent));
   --cabinet-active: color-mix(in srgb, var(--surface) 89%, var(--accent));
-  background: var(--cabinet-bg);
   min-height: 100vh;
 }
-body[data-view="cabinet"] :is(.page-mesh, .page-mesh-dots) { display: none; }
 body[data-view="cabinet"] #app { max-width: 68.25rem; padding-top: 0; }
 .cabinet-top, .cabinet-top strong, .cabinet-identity, .cabinet-who, .cabinet-nav button {
   display: flex;
@@ -6784,9 +6782,6 @@ body[data-view="cabinet"] #app { max-width: 68.25rem; padding-top: 0; }
 .cabinet-top {
   height: 4rem;
   justify-content: space-between;
-  background: var(--surface);
-  box-shadow: 0 0 0 100vmax var(--surface);
-  clip-path: inset(0 -100vmax);
 }
 .cabinet-top strong { font-size: 1.1rem; letter-spacing: -0.03em; }
 .cabinet-top .back-link { margin: 0; }

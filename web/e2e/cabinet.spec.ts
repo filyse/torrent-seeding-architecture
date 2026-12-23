@@ -70,6 +70,13 @@ test("API key login hides session-only options", async ({ page }) => {
 
 test("cabinet fits narrow and wide screens", async ({ page }) => {
   await openCabinet(page);
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator(".page-mesh")).toBeVisible();
+    await expect(page.locator(".page-mesh-dots")).toBeVisible();
+    await expect(page.locator(".cabinet-top")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(page.locator(".cabinet-top")).toHaveCSS("box-shadow", "none");
+  }
   for (const width of [320, 390, 641, 901, 1280]) {
     await page.setViewportSize({ width, height: 850 });
     for (const btn of await page.locator(".cabinet-nav button").all()) {
