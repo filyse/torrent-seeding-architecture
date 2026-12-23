@@ -24,6 +24,8 @@ test("stats dock shuffles in fixed slots and settles on live totals", async ({ p
   await expect(values.last()).toHaveText("10/10");
   const before = ["11057", "113.6 TB", "—", "88.1 MB/s", "3952.7 TB", "10/10"];
   await expect(values).toHaveText(before);
+  // A wider UI font can push the strip past the former 46rem limit.
+  await page.addStyleTag({ content: ".stats-dock .app-header__meta { min-width: 180px }" });
   await dock.locator(".app-header__meta").hover();
   const samples = await values.evaluateAll(async (nodes) => {
     const widths = nodes.map((n) => n.clientWidth);
@@ -50,6 +52,14 @@ test("stats dock shuffles in fixed slots and settles on live totals", async ({ p
   await expect(values.nth(2)).toHaveText("101.2 MB/s");
   expect(await dock.evaluate((el) => [el, ...el.querySelectorAll(".stats-dock__trays, .tray-toggle__val")]
     .every((n) => n.scrollWidth <= n.clientWidth + 1))).toBe(true);
+  const geometry = await dock.evaluate((el) => {
+    const outer = el.getBoundingClientRect();
+    const first = el.querySelector(".tray-toggle .icon")!.getBoundingClientRect();
+    const last = el.querySelector(".app-header__meta")!.getBoundingClientRect();
+    return { left: first.left - outer.left, right: outer.right - last.right };
+  });
+  expect(geometry.left).toBeGreaterThanOrEqual(5);
+  expect(geometry.right).toBeGreaterThanOrEqual(5);
   await page.mouse.move(0, 0);
   await expect(dock).not.toHaveClass(/is-expanded/);
 });

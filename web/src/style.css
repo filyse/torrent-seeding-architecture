@@ -5952,7 +5952,8 @@ body:has(.login-overlay) {
   justify-content: flex-end;
   flex-wrap: nowrap;
   gap: 0;
-  max-width: min(46rem, 100%);
+  /* Ширину задают раскрытая лента и время обновления вместе. */
+  width: max-content;
   padding: 0.12rem 0.5rem 0.12rem 0.35rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -6018,6 +6019,12 @@ body:has(.login-overlay) {
   margin-left: 0.2rem;
   padding-left: 0.55rem;
   border-left-color: var(--border);
+}
+@media (min-width: 641px) and (max-width: 840px) {
+  .stats-dock__trays-inner {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .stats-dock__trays {
@@ -7721,6 +7728,7 @@ html.kbd-nav :is(body[data-view="settings"], body[data-view="cabinet"]) #app .se
    На телефоне «шторка» с чипами не сворачивается (inline-стили анимации перекрыты). */
 @media (max-width: 640px) {
   .stats-dock {
+    width: auto;
     flex-direction: column;
     align-items: stretch;
     align-self: stretch;
