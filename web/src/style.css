@@ -5044,36 +5044,6 @@ body[data-view="cabinet"] #app { max-width: 82rem; }
 }
 
 /* ---- Журнал действий (аудит) ---- */
-.audit-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  max-height: 24rem;
-  overflow: auto;
-}
-.audit-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface-2);
-}
-.audit-row__meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  min-width: 0;
-}
-.audit-row__summary {
-  font-size: 0.85rem;
-  font-weight: 500;
-}
-.audit-row__sub {
-  font-size: 0.75rem;
-  color: var(--muted);
-}
 .audit-status {
   flex-shrink: 0;
   min-width: 2.4rem;
@@ -7163,7 +7133,7 @@ p.cabinet-sub { margin: 0.15rem 0 1.25rem; }
 .cabinet-preview:not([data-preset="grid"]) .cabinet-example + .cabinet-example { border-top: 1px solid var(--border); }
 .cabinet-content [hidden] { display: none; }
 .cabinet-content .field__hint:empty { display: none; }
-.cabinet-content :is(.audit-row__meta, .key-row__meta) { min-width: 0; overflow-wrap: anywhere; }
+.cabinet-content .key-row__meta { min-width: 0; overflow-wrap: anywhere; }
 
 .cabinet-key__row {
   display: flex;
@@ -8247,7 +8217,7 @@ body[data-view="cabinet"] #app .cabinet-key input[type="password"] {
   .ops-services { grid-template-columns:1fr; }
 }
 
-/* Settings audit timeline */
+/* Shared audit timeline */
 .log-view { min-width:0; container-type:inline-size; }
 .log-view > .ops-head strong { margin-right:auto; font-size:18px; }
 .log-tools { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:15px 0; }

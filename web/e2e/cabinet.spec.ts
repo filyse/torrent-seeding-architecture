@@ -10,7 +10,8 @@ async function openCabinet(page: Page, source = "session") {
     "/labels": ["Active Adel", "RuDub OLD"],
     "/engines": [{ id: "a1" }, { id: "b1" }],
     "/auth/me/sessions": [{ id: 1, current: true }, { id: 2, current: false }],
-    "/auth/me/audit": [{ summary: "Вход по паролю", status: 200 }],
+    "/auth/me/audit": [{ id: 74, summary: "Вход по паролю", status: 200, actor: "admin", role: "admin",
+      ip: "192.0.2.3", method: "POST", path: "/auth/login", created_at: "2026-12-24T05:00:00Z" }],
     "/auth/me/catalog-key": { catalog_key_set: true, catalog_key_hint: "••••1234" },
   };
   await page.routeWebSocket("**/api/v1/ws", () => {});
@@ -103,4 +104,22 @@ test("cabinet and settings share the back button position", async ({ page }) => 
   const cabinet = await positions();
   await page.goto("/settings");
   expect(await positions()).toEqual(cabinet);
+});
+
+test("personal history uses only the account audit endpoint and opens event details", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", r => {
+    const url = new URL(r.url());
+    if (url.pathname.endsWith("/audit")) requests.push(url.pathname + url.search);
+  });
+  await openCabinet(page);
+  await page.locator(".cabinet-nav").getByText("История действий").click();
+  await expect(page.locator(".log-view select")).toHaveCount(1);
+  await page.locator(".log-view input").fill("192.0.2.3");
+  await page.locator(".log-entry").click();
+  await expect(page.locator(".log-drawer")).toContainText("№74");
+  await expect(page.locator(".log-request")).toContainText("/auth/login");
+  await page.mouse.click(10, 10);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  expect(requests).toEqual(["/api/v1/auth/me/audit?limit=20"]);
 });

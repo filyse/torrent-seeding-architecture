@@ -10594,7 +10594,8 @@ function openAuditEntry(entries: AuditItem[], index: number) {
   select(index);
 }
 
-function mountAuditPanel(): HTMLElement {
+function mountAuditPanel(scope: "personal" | "admin"): HTMLElement {
+  const personal = scope === "personal";
   const count = el("span", { className: "field__hint", role: "status" }, ["Загрузка…"]);
   const query = el("input", { type: "search", placeholder: "Поиск по действию, IP, пути или ID" });
   const actor = el("select", { className: "select" });
@@ -10610,9 +10611,10 @@ function mountAuditPanel(): HTMLElement {
   const error = el("div", { role: "alert", className: "log-error" });
   const panel = el("section", { className: "log-view" }, [
     el("div", { className: "ops-head" }, [
-      el("strong", {}, ["Журнал действий"]), count, refreshIconBtn(() => void reload()),
+      ...(personal ? [] : [el("strong", {}, ["Журнал действий"])]),
+      count, refreshIconBtn(() => void reload()),
     ]),
-    el("div", { className: "log-tools" }, [query, actor, result]), error, list,
+    el("div", { className: "log-tools" }, [query, ...(personal ? [] : [actor]), result]), error, list,
   ]);
   let rows: AuditItem[] = [];
   function render() {
@@ -10621,7 +10623,7 @@ function mountAuditPanel(): HTMLElement {
       (!actor.value || r.actor === actor.value) &&
       (!result.value || Math.min(Math.floor(r.status / 100), 4) === Number(result.value)) &&
       (!term || [r.id, r.actor, r.role, r.ip, r.method, r.path, r.summary, r.status].join(" ").toLowerCase().includes(term)));
-    count.textContent = `Показано ${filtered.length} из ${rows.length} · последние 200 действий`;
+    count.textContent = `Показано ${filtered.length} из ${rows.length}${personal ? "" : " · последние 200 действий"}`;
     list.replaceChildren();
     if (!filtered.length) list.append(el("p", { className: "field__hint" }, [
       rows.length ? "По этим фильтрам записей нет" : "Журнал пуст",
@@ -10655,12 +10657,14 @@ function mountAuditPanel(): HTMLElement {
     if (loading) return;
     loading = true;
     try {
-      rows = await fetchJson<AuditItem[]>("/audit?limit=200");
-      const selected = actor.value;
-      const names = [...new Set(rows.map(r => r.actor).filter(Boolean))].sort();
-      actor.replaceChildren(new Option("Все пользователи", ""), ...names.map(n => new Option(n, n)));
-      if (names.includes(selected)) actor.value = selected;
-      repaintSelectLabel(actor);
+      rows = await fetchJson<AuditItem[]>(personal ? "/auth/me/audit?limit=20" : "/audit?limit=200");
+      if (!personal) {
+        const selected = actor.value;
+        const names = [...new Set(rows.map(r => r.actor).filter(Boolean))].sort();
+        actor.replaceChildren(new Option("Все пользователи", ""), ...names.map(n => new Option(n, n)));
+        if (names.includes(selected)) actor.value = selected;
+        repaintSelectLabel(actor);
+      }
       error.textContent = "";
       render();
     } catch (e) {
@@ -12022,37 +12026,6 @@ function mountCabinetShell(root: HTMLElement): void {
     }
   });
 
-  const audit = el("section", { className: "panel" });
-
-  const auditBody = el("div", { className: "panel__body" });
-  const auditHint = el("p", { className: "field__hint" }, ["Загрузка…"]);
-  const auditList = el("div", { className: "audit-list" });
-  auditBody.append(auditHint, auditList);
-  audit.append(auditBody);
-
-  const loadAudit = async () => {
-    try {
-      const rows = await fetchJson<AuditItem[]>("/auth/me/audit?limit=20");
-      auditHint.textContent = rows.length ? "" : "Пока нет действий.";
-      auditList.replaceChildren();
-      for (const r of rows) {
-        auditList.append(
-          el("div", { className: "audit-row" }, [
-            el("span", { className: `audit-status ${auditStatusClass(r.status)}` }, [String(r.status)]),
-            el("div", { className: "audit-row__meta" }, [
-              el("span", { className: "audit-row__summary" }, [r.summary]),
-              el("span", { className: "audit-row__sub" }, [
-                `${fmtCabinetWhen(r.created_at)}${r.ip ? ` · ${r.ip}` : ""}`,
-              ]),
-            ]),
-          ]),
-        );
-      }
-    } catch (e) {
-      auditHint.textContent = e instanceof Error ? e.message : String(e);
-    }
-  };
-
   const nav = el("nav", { className: "cabinet-nav", "aria-label": "Разделы кабинета" });
   const content = el("div", { className: "cabinet-content" });
   const sections: { button: HTMLButtonElement; page: HTMLElement }[] = [];
@@ -12084,12 +12057,11 @@ function mountCabinetShell(root: HTMLElement): void {
   if (me.source === "session") {
     add("folder", "Каталог RuDub", "Личный ключ для публикации созданных вами торрентов.", cabinetCatalogKeyGroup(me));
   }
-  add("clock", "История действий", "Последние 20 действий вашей учётной записи.", audit);
+  add("clock", "История действий", "Последние 20 действий вашей учётной записи.", mountAuditPanel("personal"));
   root.append(header, el("h1", { className: "cabinet-title" }, ["Кабинет"]),
     el("div", { className: "cabinet-layout" }, [el("aside", {}, [identity(), nav]), content]));
   show(0);
   void loadSessions();
-  void loadAudit();
 }
 
 function mountSettingsShell(root: HTMLElement): void {
@@ -12146,7 +12118,7 @@ function mountSettingsShell(root: HTMLElement): void {
       id: "logs",
       label: "Логи",
       visible: isAdmin(),
-      panels: () => [mountAuditPanel()],
+      panels: () => [mountAuditPanel("admin")],
     },
   ];
 
