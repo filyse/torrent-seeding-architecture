@@ -1,0 +1,53 @@
+import { expect, test } from "@playwright/test";
+
+if (process.env.TEST_CHROMIUM) test.use({ launchOptions: { executablePath: process.env.TEST_CHROMIUM } });
+
+for (const [index, name] of ["Раздача", "Есть пиры", "Example", "b1"].entries()) {
+  test("open filter updates without session events: " + name, async ({ page }) => {
+    test.skip(!process.env.PLAYWRIGHT_BASE_URL, "Set PLAYWRIGHT_BASE_URL");
+    let count = 1;
+    let requests = 0;
+    await page.routeWebSocket("**/api/v1/ws", () => {});
+    await page.route("**/api/v1/**", async (route) => {
+      const path = new URL(route.request().url()).pathname.slice("/api/v1".length);
+      if (path === "/torrents/facets") requests++;
+      const size = 17 * 1024 ** 4 + count * 1024 ** 3;
+      const data: Record<string, unknown> = {
+        "/auth/me": { role: "admin", username: "test" },
+        "/torrents": { items: [], total: 0, limit: 50, offset: 0 },
+        "/labels": ["Example"],
+        "/session/stats": {},
+        "/torrents/facets": {
+          total: count, total_size: size, states: { peers: count }, statuses: { seeding: count },
+          labels: count === 1 ? { Example: count } : { Example: count, NewLabel: 1 },
+          engines: count === 1 ? { b1: count } : { b1: count, c1: 1 },
+          label_sizes: { Example: size }, engine_sizes: { b1: size },
+        },
+      };
+      await route.fulfill({ json: data[path] ?? [] });
+    });
+    await page.goto("/");
+    await page.locator(".filter-btn").click();
+    const filter = page.locator(".filter-popover select").nth(index);
+    const response = page.waitForResponse("**/torrents/facets");
+    await filter.click();
+    await response;
+    const panel = page.locator(".cselect-panel");
+    const item = panel.locator(".cselect-option").filter({ hasText: name });
+    await expect(item).toContainText("1 шт");
+    const start = Date.now();
+    count = 2;
+    await expect(item).toContainText("2 шт", { timeout: 3600 });
+    console.log(name, Date.now() - start, "ms");
+    if (index === 2) await expect(panel).toContainText("NewLabel");
+    if (index === 3) await expect(panel).toContainText("c1");
+    if (index >= 2) await expect(item).toContainText("17.002 TB");
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator(".filter-popover")).toBeHidden();
+    const closed = requests;
+    await page.waitForTimeout(2300);
+    expect(requests).toBe(closed);
+  });
+}

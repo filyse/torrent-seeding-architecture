@@ -6929,25 +6929,22 @@ function mountListShell(root: HTMLElement): void {
 
   const labelSelect = el("select", { className: "list-filter__select" }) as HTMLSelectElement;
   const labelSuggestions = el("datalist", { id: "label-suggestions" }) as HTMLDataListElement;
-  const reloadLabels = async () => {
-    const allOpt = el("option", { value: "" }, ["Все метки"]) as HTMLOptionElement;
-    allOpt.dataset.base = "Все метки";
-    labelSelect.replaceChildren(allOpt);
-    labelSuggestions.replaceChildren();
-    try {
-      const labels = await fetchJson<string[]>("/labels");
-      for (const lb of labels) {
-        const o = el("option", { value: lb }, [lb]) as HTMLOptionElement;
-        o.dataset.base = lb;
-        if (lb === listLabelFilter) o.selected = true;
-        labelSelect.append(o);
-        labelSuggestions.append(el("option", { value: lb }));
-      }
-    } catch {
-      /* ignore */
+  function syncFilterOptions(
+    select: HTMLSelectElement, title: string, values: string[], selected: string,
+  ): void {
+    // Не теряем активный фильтр, если последнюю раздачу перенесли или переметили.
+    if (selected && !values.includes(selected)) values.push(selected);
+    if (select.length === values.length + 1 && values.every((v, i) => select.options[i + 1].value === v)) return;
+    select.replaceChildren(...["", ...values].map((value) => {
+      const opt = new Option(value || title, value);
+      opt.dataset.base = value || title;
+      return opt;
+    }));
+    select.value = selected;
+    if (select === labelSelect) {
+      labelSuggestions.replaceChildren(...values.map((value) => new Option("", value)));
     }
-    applyFacetCounts();
-  };
+  }
   labelSelect.addEventListener("change", () => {
     listLabelFilter = labelSelect.value;
     lsSet("ui.label", listLabelFilter);
@@ -6956,22 +6953,11 @@ function mountListShell(root: HTMLElement): void {
   });
 
   const engineSelect = el("select", { className: "list-filter__select" }) as HTMLSelectElement;
-  // Опции движков динамические — берём из facets.engines (id → кол-во раздач).
-  const reloadEngines = (): void => {
-    const allOpt = el("option", { value: "" }, ["Все движки"]) as HTMLOptionElement;
-    allOpt.dataset.base = "Все движки";
-    engineSelect.replaceChildren(allOpt);
-    const ids = facets ? Object.keys(facets.engines).sort() : [];
-    // Выбранный движок мог пропасть из facets (0 раздач) — покажем его всё равно.
-    if (listEngineFilter && !ids.includes(listEngineFilter)) ids.push(listEngineFilter);
-    for (const id of ids) {
-      const o = el("option", { value: id }, [id]) as HTMLOptionElement;
-      o.dataset.base = id;
-      if (id === listEngineFilter) o.selected = true;
-      engineSelect.append(o);
-    }
+  function syncCatalogFilters(): void {
+    syncFilterOptions(labelSelect, "Все метки", Object.keys(facets?.labels ?? {}).sort(), listLabelFilter);
+    syncFilterOptions(engineSelect, "Все движки", Object.keys(facets?.engines ?? {}).sort(), listEngineFilter);
     applyFacetCounts();
-  };
+  }
   engineSelect.addEventListener("change", () => {
     listEngineFilter = engineSelect.value;
     lsSet("ui.engine", listEngineFilter);
@@ -7056,9 +7042,20 @@ function mountListShell(root: HTMLElement): void {
   let facets: ListFacets | null = null;
   let lastFacetsAt = 0;
   let facetsBusy = false;
+  let facetsQueued = false;
+  let filterTimer: number | undefined;
+  function scheduleFilterRefresh(): void {
+    window.clearTimeout(filterTimer);
+    if (!popoverOpen || document.hidden || !listHost.isConnected) return;
+    filterTimer = window.setTimeout(() => {
+      if (popoverOpen && !document.hidden && listHost.isConnected) void refreshFacets(true);
+    }, Math.max(500, lastFacetsAt + 2000 - Date.now()));
+  }
   const fmtCount = (n: number) => ` (${n.toLocaleString("ru-RU")} шт)`;
-  const fmtCountSize = (n: number, bytes: number) =>
-    ` (${n.toLocaleString("ru-RU")} шт · ${fmtBytes(bytes)})`;
+  const fmtCountSize = (n: number, bytes: number) => {
+    const size = bytes >= 1024 ** 4 ? (bytes / 1024 ** 4).toFixed(3) + " TB" : fmtBytes(bytes);
+    return ` (${n.toLocaleString("ru-RU")} шт · ${size})`;
+  };
   function applyCountsTo(sel: HTMLSelectElement, counts: Record<string, number>): void {
     for (const o of Array.from(sel.options)) {
       const base = o.dataset.base ?? o.textContent ?? "";
@@ -7085,8 +7082,7 @@ function mountListShell(root: HTMLElement): void {
       if (o.value === "") {
         o.textContent = base + fmtCountSize(facets.total, facets.total_size);
       } else {
-        const c = counts[o.value];
-        o.textContent = c == null ? base : base + fmtCountSize(c, sizes[o.value] ?? 0);
+        o.textContent = base + fmtCountSize(counts[o.value] ?? 0, sizes[o.value] ?? 0);
       }
     }
     repaintSelectLabel(sel);
@@ -7105,18 +7101,21 @@ function mountListShell(root: HTMLElement): void {
   }
   async function refreshFacets(force = false): Promise<void> {
     const now = Date.now();
-    // Открытое меню обновляется чаще, закрытое — вместе с верхней панелью, но не чаще 5 с.
-    const menuOpen = [statusSelect, labelSelect, stateSelect, engineSelect].some((s) =>
-      s.classList.contains("cselect-active"),
-    );
-    if (facetsBusy) return;
-    if (!force && now - lastFacetsAt < (menuOpen ? 2000 : 5000)) return;
+    if (facetsBusy) {
+      if (force) facetsQueued = true;
+      return;
+    }
+    if (!force && (popoverOpen || now - lastFacetsAt < 5000)) return;
+    window.clearTimeout(filterTimer);
     lastFacetsAt = now;
     facetsBusy = true;
     try {
-      facets = await fetchJson<ListFacets>("/torrents/facets", { cache: "no-store" });
+      facets = await fetchJson<ListFacets>("/torrents/facets", {
+        cache: "no-store", signal: AbortSignal.timeout(8000),
+      });
+      if (!listHost.isConnected) return;
       rememberCatalog(facets);
-      reloadEngines();
+      syncCatalogFilters();
       // Число раздач и объём сверху берём из того же каталога, что и фильтры.
       if (lastSessionStats) applySessionStats(sessionBarHost, lastSessionStats);
       else fillAllTrays();
@@ -7124,6 +7123,10 @@ function mountListShell(root: HTMLElement): void {
       /* счётчики необязательны — молча игнорируем */
     } finally {
       facetsBusy = false;
+      const queued = facetsQueued;
+      facetsQueued = false;
+      if (queued && listHost.isConnected && !document.hidden) void refreshFacets(true);
+      else scheduleFilterRefresh();
     }
   }
   refreshListFacets = (force = false) => void refreshFacets(force);
@@ -7214,7 +7217,6 @@ function mountListShell(root: HTMLElement): void {
       selectedIds.clear();
       syncBulkBar();
       showToast(label ? `Метка «${label}» назначена` : "Метка снята");
-      await reloadLabels();
       void bulkLabelCombo.refresh();
       void refresh();
     } catch (e) {
@@ -7507,6 +7509,7 @@ function mountListShell(root: HTMLElement): void {
   function closePopover(): void {
     if (!popoverOpen) return;
     popoverOpen = false;
+    window.clearTimeout(filterTimer);
     const activeSel = document.querySelector("select.cselect-active");
     if (activeSel && filterWrap.contains(activeSel)) closeActiveCselect?.();
     filterBtn.classList.remove("is-open");
@@ -7522,6 +7525,7 @@ function mountListShell(root: HTMLElement): void {
   function openPopover(): void {
     const wasHidden = popover.hidden;
     popoverOpen = true;
+    void refreshFacets(true);
     if (wasHidden) applyPopProgress(popover, 0);
     popover.hidden = false;
     popover.style.pointerEvents = "auto";
@@ -7699,8 +7703,7 @@ function mountListShell(root: HTMLElement): void {
   fitSort();
   syncReset();
 
-  reloadEngines();
-  void reloadLabels();
+  syncCatalogFilters();
   const initialStats = lastSessionStats;
   void loadSessionStats().then((s) => {
     // Не подменяем уже полученный кадр WS/SSE более ранним HTTP-снимком.
@@ -7717,6 +7720,7 @@ function mountListShell(root: HTMLElement): void {
   const onVisibility = () => {
     if (!listHost.isConnected || parseRoute().view !== "list") return;
     if (document.hidden) {
+      window.clearTimeout(filterTimer);
       stopListStream();
       stopListPoll();
     } else {
