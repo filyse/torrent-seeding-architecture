@@ -8373,7 +8373,15 @@ function meterBar(pct: number | null): HTMLElement {
   return el("span", { className: "meter" }, [fill]);
 }
 
-function mountSystemPanel(): HTMLElement {
+function mountSystemPanel(resources: HTMLElement): HTMLElement {
+  const resourceGroup = (label: string) => {
+    const body = el("div", { className: "settings-resource-body" });
+    const group = el("details", {}, [el("summary", {}, [label]), body]);
+    resources.append(group);
+    return { group, body };
+  };
+  const disks = resourceGroup("Файловые системы");
+  const containers = resourceGroup("Контейнеры");
   const panel = el("section", { className: "panel" });
   const head = el("div", { className: "panel__head panel__head--with-action" }, ["Нагрузка системы"]);
   panel.append(head);
@@ -8388,6 +8396,7 @@ function mountSystemPanel(): HTMLElement {
 
   const paint = (d: SystemOut) => {
     content.replaceChildren();
+    resources.hidden = true;
     if (!d.available || !d.host) {
       content.append(
         el("div", { className: "sys-empty" }, [
@@ -8421,7 +8430,7 @@ function mountSystemPanel(): HTMLElement {
     content.append(grid);
 
     if (h.filesystems.length > 0) {
-      content.append(el("div", { className: "sys-subhead" }, ["Файловые системы"]));
+
       const fsWrap = el("div", { className: "sys-fs" });
       for (const fs of h.filesystems) {
         fsWrap.append(
@@ -8434,11 +8443,11 @@ function mountSystemPanel(): HTMLElement {
           ]),
         );
       }
-      content.append(fsWrap);
+      disks.body.replaceChildren(fsWrap);
     }
 
     if (d.containers && d.containers.length > 0) {
-      content.append(el("div", { className: "sys-subhead" }, ["Контейнеры"]));
+
       const table = el("table", { className: "sys-table" });
       table.append(
         el("thead", {}, [
@@ -8464,8 +8473,11 @@ function mountSystemPanel(): HTMLElement {
         );
       }
       table.append(tbody);
-      content.append(table);
+      containers.body.replaceChildren(table);
     }
+    disks.group.hidden = !h.filesystems.length;
+    containers.group.hidden = !d.containers?.length;
+    resources.hidden = disks.group.hidden && containers.group.hidden;
   };
 
   const load = async () => {
@@ -8476,6 +8488,7 @@ function mountSystemPanel(): HTMLElement {
       if (parseRoute().view !== "settings") return;
       paint(data);
     } catch (e) {
+      resources.hidden = true;
       content.replaceChildren(el("div", { className: "sys-empty" }, [e instanceof Error ? e.message : String(e)]));
     } finally {
       busy = false;
@@ -8503,13 +8516,15 @@ async function ensureWebBuildTime(): Promise<void> {
   webBuildTimeFetched = true;
   try {
     const res = await fetch("/BUILD_TIME", { cache: "no-store" });
-    if (res.ok) webBuildTime = (await res.text()).trim() || null;
+    if (res.ok && !res.headers.get("content-type")?.includes("text/html")) {
+      webBuildTime = (await res.text()).trim() || null;
+    }
   } catch {
     /* статика может отсутствовать в dev — версии достаточно */
   }
 }
 
-function mountHealthPanel(): HTMLElement {
+function mountHealthPanel(enginePanel: HTMLElement): HTMLElement {
   const panel = el("section", { className: "panel" });
   const head = el("div", { className: "panel__head panel__head--with-action" }, ["Состояние сервисов"]);
   panel.append(head);
@@ -8549,11 +8564,14 @@ function mountHealthPanel(): HTMLElement {
     for (const c of core) coreRow.append(healthCard(c));
     coreRow.append(healthCard(webComp));
     grid.append(coreRow);
+    enginePanel.hidden = !engines.length;
     if (engines.length > 0) {
-      grid.append(el("div", { className: "health-grid__label" }, ["Движки"]));
       const engRow = el("div", { className: "health-cards" });
       for (const c of engines) engRow.append(healthCard(c));
-      grid.append(engRow);
+      enginePanel.replaceChildren(
+        el("div", { className: "panel__head" }, ["Движки"]),
+        el("div", { className: "panel__body" }, [engRow]),
+      );
     }
     meta.replaceChildren(
       el("span", { className: "live-dot" }),
@@ -11693,14 +11711,14 @@ function mountCabinetShell(root: HTMLElement): void {
 function mountSettingsShell(root: HTMLElement): void {
   const back = navLink("← Назад к списку", () => setHashList());
 
-  const header = el("header", { className: "app-header" }, [
-    el("div", {}, [
-      el("h1", {}, ["Настройки"]),
-      el("p", { className: "field__hint" }, ["Глобальные параметры платформы"]),
-    ]),
-    el("div", { className: "app-header__actions" }, [profileControl()]),
+  const header = el("header", { className: "settings-header" }, [back, profileControl()]);
+  const resources = el("section", { className: "panel settings-resources", hidden: "hidden" }, [
+    el("div", { className: "panel__head" }, ["Ресурсы"]),
   ]);
-
+  const enginePanel = el("section", { className: "panel", hidden: "hidden" });
+  const tabIcons: Record<SettingsTab, keyof typeof ICON_PATHS> = {
+    info: "grid", users: "user", limits: "filter", maint: "settings", logs: "clock",
+  };
   const statsHost = el("div", { id: "settings-session-host" });
 
   const globalLimits = canWrite() ? mountGlobalLimitsPanel() : null;
@@ -11711,7 +11729,15 @@ function mountSettingsShell(root: HTMLElement): void {
       id: "info",
       label: "Информация",
       visible: true,
-      panels: () => [statsHost, mountAlertsPanel(), mountSystemPanel(), mountHealthPanel()],
+      panels: () => [
+        statsHost,
+        el("div", { className: "settings-overview" }, [
+          el("div", { className: "settings-summary" }, [mountAlertsPanel(), mountSystemPanel(resources)]),
+          mountHealthPanel(enginePanel),
+        ]),
+        enginePanel,
+        resources,
+      ],
     },
     {
       id: "users",
@@ -11724,17 +11750,20 @@ function mountSettingsShell(root: HTMLElement): void {
       label: "Лимиты",
       visible: canWrite(),
       panels: () => {
-        const out: HTMLElement[] = [];
+        const heading = (text: string) => el("h2", { className: "settings-group-title" }, [text]);
+        const out: HTMLElement[] = [heading("Каналы и общая скорость")];
         if (canWrite()) out.push(mountWanLimitsPanel());
         if (globalLimits) out.push(globalLimits);
         out.push(
+          heading("Движки и квоты"),
           mountEngineLimitsPanel(),
           mountQuotasPanel(),
+          heading("Сеть и соединения"),
           mountNetSettingsPanel(),
           mountAnnounceSettingsPanel(),
           mountUnchokeSettingsPanel(),
         );
-        if (isAdmin()) out.push(mountUploadLimitsPanel(), mountWorkQueuesPanel());
+        if (isAdmin()) out.push(heading("Очереди и загрузка"), mountUploadLimitsPanel(), mountWorkQueuesPanel());
         out.push(mountPrivateMaintenancePanel());
         return out;
       },
@@ -11788,7 +11817,7 @@ function mountSettingsShell(root: HTMLElement): void {
 
   const paneWrap = el("div", { className: "settings-panes" });
   for (const t of visibleTabs) {
-    const btn = el("button", { type: "button", className: "settings-tab", role: "tab" }, [t.label]) as HTMLButtonElement;
+    const btn = el("button", { type: "button", className: "settings-tab", role: "tab" }, [icon(tabIcons[t.id]), t.label]) as HTMLButtonElement;
     btn.addEventListener("click", () => selectTab(t.id));
     buttons[t.id] = btn;
     tabBar.append(btn);
@@ -11797,7 +11826,8 @@ function mountSettingsShell(root: HTMLElement): void {
     paneWrap.append(pane);
   }
 
-  root.append(back, header, tabBar, paneWrap);
+  root.append(header, el("h1", { className: "cabinet-title" }, ["Настройки"]),
+    el("div", { className: "settings-layout" }, [tabBar, paneWrap]));
   selectTab(activeSettingsTab);
 
   let current: SessionStats | null = null;
