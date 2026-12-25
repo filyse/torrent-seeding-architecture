@@ -5,7 +5,6 @@ import hashlib
 
 import httpx
 import pytest
-
 from seeding_api.catalog_client import (
     CatalogClient,
     CatalogError,

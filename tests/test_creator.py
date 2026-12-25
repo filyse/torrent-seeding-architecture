@@ -490,8 +490,8 @@ def test_creator_seed_registers_torrent(api_module):
 
 
 def test_creator_seed_publishes_catalog_before_engine(api_module, monkeypatch):
-    from seeding_api.catalog_publish import CatalogPublishResult
     import seeding_api.routers.creator as creator_router
+    from seeding_api.catalog_publish import CatalogPublishResult
 
     order: list[str] = []
 

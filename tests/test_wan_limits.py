@@ -97,7 +97,6 @@ def test_wan_limits_stamp_only_that_uplink(wan_api):
 
 
 def test_speed_policy_api(wan_api):
-    import httpx
     import respx
     from fastapi.testclient import TestClient
 

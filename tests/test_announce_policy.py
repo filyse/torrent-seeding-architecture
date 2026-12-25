@@ -1,7 +1,7 @@
 """Анонсер новых торрентов: пусто по умолчанию, иначе один http(s)-адрес."""
 
-from seeding_api.announce_policy import AnnounceUrlError, normalize_announce_url
 import pytest
+from seeding_api.announce_policy import AnnounceUrlError, normalize_announce_url
 
 
 def test_empty_is_default():

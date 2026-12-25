@@ -9,14 +9,12 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Respon
 from seeding_db.engine_registry import normalize_save_path
 from seeding_db.models import MIGRATION_STATUSES, TorrentStatus
 from seeding_db.repository import MigrationRepository, TorrentRepository
-
-from seeding_api import engine_health
-from seeding_api.deps import DbSession, EnginePoolDep
-from seeding_api import dup_guard
 from sqlalchemy.exc import IntegrityError
+
+from seeding_api import dup_guard, engine_health
+from seeding_api.deps import DbSession, EnginePoolDep
 from seeding_api.migrate import cancel_migration, launch_migration
 from seeding_api.runtime_sync import apply_uploaded_carry, merge_runtime_into_row, runtime_from_snapshot
-from seeding_api.seed_place import place_created_seed
 from seeding_api.schemas import (
     BatchUploadItem,
     BatchUploadResult,
@@ -39,6 +37,7 @@ from seeding_api.schemas import (
     UpdateMatchRequest,
     UpdateMatchResult,
 )
+from seeding_api.seed_place import place_created_seed
 
 log = logging.getLogger(__name__)
 

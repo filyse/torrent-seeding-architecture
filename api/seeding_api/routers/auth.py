@@ -14,7 +14,6 @@ from seeding_db.repository import (
     UserRepository,
 )
 
-from seeding_api.catalog_client import CatalogKeyError, catalog_key_hint, normalize_catalog_api_key
 from seeding_api.auth import (
     ROLE_LEVEL,
     Principal,
@@ -26,6 +25,7 @@ from seeding_api.auth import (
     require_identity,
     verify_password,
 )
+from seeding_api.catalog_client import CatalogKeyError, catalog_key_hint, normalize_catalog_api_key
 from seeding_api.deps import DbSession
 
 router = APIRouter(tags=["auth"])

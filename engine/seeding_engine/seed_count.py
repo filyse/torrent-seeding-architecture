@@ -11,7 +11,6 @@ import ssl
 import urllib.parse
 import urllib.request
 
-
 # Пустой рой переспрашиваем скоро: первый скрейп новой раздачи часто 0/0,
 # и полчаса с этой цифрой список врёт, пока на трекере уже есть сиды.
 SWARM_CACHE_TTL_EMPTY = 20.0

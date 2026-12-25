@@ -17,6 +17,7 @@ import httpx
 
 from seeding_engine.check_admit import CheckAdmit, UserPauseStore
 from seeding_engine.check_rate import CheckRate
+from seeding_engine.disk_queue import DiskQueue
 from seeding_engine.fastresume_io import (
     delete_fastresume,
     ensure_engine_dirs,
@@ -28,13 +29,12 @@ from seeding_engine.fastresume_io import (
     session_state_path,
     try_read_resume_params,
 )
-from seeding_engine.disk_queue import DiskQueue
 from seeding_engine.hash_queue import HashQueue
 from seeding_engine.seed_count import fetch_scrape, swarm_cache_ttl
-from seeding_engine.tracker_status import announce_should_retry, tracker_announce_message
 from seeding_engine.storage_guard import assert_content_mounted, files_cover
 from seeding_engine.store import RuntimeHandle, RuntimeStore
 from seeding_engine.sysinfo import storage_kind
+from seeding_engine.tracker_status import announce_should_retry, tracker_announce_message
 from seeding_engine.unchoke import (
     DEFAULT_UNCHOKE,
     env_unchoke_settings,
@@ -1039,7 +1039,6 @@ class LibtorrentTorrentRuntime(TorrentRuntime):
 
     async def stop(self) -> None:
         """Остановка сессии; при SEEDING_LT_STATE_FILE — сохранение состояния (best effort)."""
-        lt = self._lt
         state_path = self._state_path
         if self._scrape_task is not None:
             self._scrape_task.cancel()
