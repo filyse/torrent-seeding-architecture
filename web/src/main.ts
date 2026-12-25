@@ -10116,8 +10116,8 @@ function showEngineDetailModal(engineId: string, engineName: string, component?:
   const loading = el("p", { className: "field__hint" }, ["Загрузка…"]);
   const bodyEl = el("div", { className: "engine-modal__body" }, [loading]);
 
-  if (component) {
-    dialog.classList.add("overview-dialog");
+  dialog.classList.add("overview-dialog");
+  function showSummary(component: HealthComponent) {
     const summary = el("div", { className: "overview-dialog__summary" });
     const fact = (label: string, value: string) => el("div", {}, [
       el("small", {}, [label]), el("strong", {}, [value]),
@@ -10133,6 +10133,22 @@ function showEngineDetailModal(engineId: string, engineName: string, component?:
     if (component.detail) details.append(el("p", {}, [component.detail]));
     bodyEl.prepend(details);
     if (component.kind === "core") dialog.classList.add("overview-dialog--core");
+  }
+  if (component) showSummary(component);
+  else {
+    const pending = el("p", { className: "field__hint" }, ["Проверяю состояние движка…"]);
+    bodyEl.prepend(pending);
+    void fetchJson<HealthFull>("/health/full", { signal: AbortSignal.timeout(10000) })
+      .then(data => {
+        const engine = data.components.find(c => c.kind === "engine" && (c.engine_id ?? c.id) === engineId);
+        if (engine) {
+          pending.remove();
+          showSummary(engine);
+        } else {
+          pending.textContent = "Нет данных о состоянии движка";
+        }
+      })
+      .catch(() => { pending.textContent = "Сводка состояния временно недоступна"; });
   }
   const close = () => {
     document.removeEventListener("keydown", onKey);

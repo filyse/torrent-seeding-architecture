@@ -106,7 +106,7 @@ test("settings shows individual service checks, live engine changes and resource
     detail: name === "Redis" ? "Нет соединения" : "Доступен", latency_ms: 12, version: "1.64.01",
   })).concat(Array.from("a1 a2 a3 b1 b2 b3 b4 b5 b6 c1".split(" "), id => ({
     id, name: "Движок " + id, kind: "engine", status: "ok", detail: "На связи",
-    latency_ms: 35, version: "1.64.01", tls: true,
+    latency_ms: id === "c1" ? 35 : 37, built_at: "2026-12-07T01:34:00Z", version: "1.64.01", tls: true,
   })));
   const health = { status: "down", summary: { engines_ok: 10, engines_total: 10 }, components };
   let ws: WebSocketRoute;
@@ -118,6 +118,7 @@ test("settings shows individual service checks, live engine changes and resource
       "/torrents": { items: [], total: 11057, limit: 50, offset: 0 },
       "/torrents/facets": { total: 11057, total_size: 113.6 * 1024 ** 4, statuses: {}, states: {}, labels: {}, engines: {} },
       "/session/stats": stats,
+      "/engines": [{ id: "c1", online: true }],
       "/alerts": { alerts: [] },
       "/engines/c1/info": { registry: { url: "https://test.invalid", source: "static" },
         sysinfo: { hostname: "example-c1" }, connectivity: { bt_port: 50011 } },
@@ -128,6 +129,17 @@ test("settings shows individual service checks, live engine changes and resource
     };
     await route.fulfill({ json: responses[path] ?? [] });
   });
+  await page.goto("/");
+  await page.locator(".stats-dock .app-header__meta").first().hover();
+  await page.locator('.stats-dock [aria-label="Движки"]').first().click();
+  await page.locator('.tray-row[data-engine="c1"]:visible').click();
+  const quick = page.locator(".overview-dialog");
+  await expect(quick).toContainText("example-c1");
+  await expect(quick.locator(".overview-dialog__summary")).toContainText("35 мс");
+  await expect(quick.locator(".engine-detail__sec")).toHaveCount(4);
+  const quickSummary = await quick.locator(".overview-dialog__intro").innerText();
+  await page.keyboard.press("Escape");
+  await expect(quick).toHaveCount(0);
   await page.goto("/settings");
   const cards = page.locator(".health-card");
   await expect(cards).toHaveCount(15);
@@ -145,6 +157,7 @@ test("settings shows individual service checks, live engine changes and resource
   await expect(popup).toHaveCount(0);
   await cards.last().press("Enter");
   await expect(popup).toContainText("example-c1");
+  expect(await popup.locator(".overview-dialog__intro").innerText()).toBe(quickSummary);
   await expect(popup).toContainText("50011");
   await expect(popup).toContainText("TLS");
   await page.setViewportSize({ width: 320, height: 680 });
