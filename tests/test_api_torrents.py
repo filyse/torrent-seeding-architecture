@@ -503,6 +503,9 @@ def test_list_torrents_uses_db_snapshot_without_engine_runtime(api_module):
                 },
             )
             assert created.status_code == 201
+            # POST проверяет дубликаты через dup_guard. Считаем GET отдельно.
+            assert called["n"] == 1
+            called["n"] = 0
             page = client.get("/api/v1/torrents?q=Snapshot")
             assert page.status_code == 200, page.text
             body = page.json()
