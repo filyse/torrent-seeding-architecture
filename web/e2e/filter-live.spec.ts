@@ -29,8 +29,17 @@ for (const [index, name] of ["Раздача", "Есть пиры", "Example", "
     await page.goto("/");
     await page.locator(".filter-btn").click();
     const filter = page.locator(".filter-popover select").nth(index);
+    // Имитируем обработчик, который перехватывает mousedown до самого поля.
+    await page.evaluate(() => document.addEventListener("mousedown", event => {
+      if (event.target instanceof HTMLSelectElement) event.stopPropagation();
+    }, true));
     const response = page.waitForResponse("**/torrents/facets");
-    await filter.click();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const width = await filter.evaluate(s => s.clientWidth);
+      await filter.click({position: { x: attempt === 0 ? 20 : width - 14, y: 16 }});
+      expect(await filter.evaluate(s => s.matches(":open"))).toBe(false);
+      await expect(page.locator(".cselect-panel")).toHaveCount(attempt === 1 ? 0 : 1);
+    }
     await response;
     const panel = page.locator(".cselect-panel");
     const item = panel.locator(".cselect-option").filter({ hasText: name });

@@ -1275,9 +1275,10 @@ function coarsePointerOnly(): boolean {
   return window.matchMedia("(pointer: coarse)").matches && !window.matchMedia("(any-pointer: fine)").matches;
 }
 
+const selectToggles = new WeakMap<HTMLSelectElement, () => void>();
+
 function enhanceSelect(select: HTMLSelectElement): void {
-  if (select.dataset.cselDone === "1") return;
-  select.dataset.cselDone = "1";
+  if (selectToggles.has(select)) return;
 
   const panel = el("div", { className: "cselect-panel", role: "listbox" });
   let open = false;
@@ -1401,21 +1402,8 @@ function enhanceSelect(select: HTMLSelectElement): void {
     panel.remove();
   }
 
-  // Тач/перо: только системный пикер (iOS открывает его уже на касании, и наш
-  // список появлялся вторым). Мышь — свой список, системное меню блокируем.
-  let lastPointer = "";
-  select.addEventListener("pointerdown", (ev) => {
-    lastPointer = ev.pointerType || "mouse";
-  });
-  select.addEventListener("touchstart", () => {
-    lastPointer = "touch";
-  }, { passive: true });
-  select.addEventListener("mousedown", (ev) => {
-    // Тип текущего события точнее, чем основной способ ввода устройства.
-    const useNative = lastPointer ? lastPointer !== "mouse" : coarsePointerOnly();
-    lastPointer = "";
-    if (useNative || ev.button !== 0) return;
-    ev.preventDefault();
+  selectToggles.set(select, () => {
+    if (select.disabled) return;
     select.focus({ preventScroll: true });
     open ? close() : open_();
   });
@@ -1435,6 +1423,37 @@ function enhanceSelect(select: HTMLSelectElement): void {
 
 /** Включает кастомные списки для всех текущих <select> и следит за новыми. */
 function initCustomSelects(): void {
+  // Отменяем стандартное действие до фазы mousedown, даже для только что
+  // вставленного select. Касание и перо оставляют браузеру системный пикер.
+  let pressed: HTMLSelectElement | null = null;
+  const nativePointers = new WeakSet<HTMLSelectElement>();
+  window.addEventListener("pointerdown", event => {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || event.button !== 0) return;
+    if (event.pointerType === "touch" || event.pointerType === "pen") {
+      nativePointers.add(select);
+      return;
+    }
+    nativePointers.delete(select);
+    pressed = select;
+    event.preventDefault();
+    enhanceSelect(select);
+    selectToggles.get(select)?.();
+  }, { capture: true, passive: false });
+  const release = () => { pressed = null; };
+  window.addEventListener("pointerup", release, true);
+  window.addEventListener("pointercancel", release, true);
+  // Не переключаем список повторно, если после pointerdown пришёл mousedown.
+  window.addEventListener("mousedown", event => {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || event.button !== 0) return;
+    if (nativePointers.delete(select)) return;
+    event.preventDefault();
+    if (pressed !== select) {
+      enhanceSelect(select);
+      selectToggles.get(select)?.();
+    }
+  }, true);
   document.querySelectorAll("select").forEach((s) => enhanceSelect(s as HTMLSelectElement));
   new MutationObserver((muts) => {
     for (const m of muts) {
@@ -7146,7 +7165,7 @@ function mountListShell(root: HTMLElement): void {
   });
   for (const sel of [statusSelect, labelSelect, stateSelect, engineSelect]) {
     const pull = () => void refreshFacets(true);
-    sel.addEventListener("mousedown", pull);
+    sel.addEventListener("pointerdown", pull);
     sel.addEventListener("keydown", (ev) => {
       if (["Enter", " ", "ArrowDown", "ArrowUp", "F4"].includes(ev.key)) pull();
     });
