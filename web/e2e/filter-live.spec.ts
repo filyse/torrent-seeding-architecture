@@ -29,14 +29,30 @@ for (const [index, name] of ["Раздача", "Есть пиры", "Example", "
     await page.goto("/");
     await page.locator(".filter-btn").click();
     const filter = page.locator(".filter-popover select").nth(index);
+    const trigger = page.locator(".filter-trigger").nth(index);
+    await expect(filter).toHaveCSS("pointer-events", "none");
     // Имитируем обработчик, который перехватывает mousedown до самого поля.
     await page.evaluate(() => document.addEventListener("mousedown", event => {
       if (event.target instanceof HTMLSelectElement) event.stopPropagation();
     }, true));
+    if (index === 2) {
+      const state = page.locator(".filter-trigger").nth(1);
+      for (let n = 0; n < 10; n++) {
+        await state.click();
+        await expect(page.locator(".cselect-panel")).toHaveCount(1);
+        await state.click();
+      }
+      await trigger.click();
+      await expect(page.locator(".cselect-panel")).toContainText("Example");
+      expect(await filter.evaluate(s => s.matches(":open"))).toBe(false);
+      await page.locator(".cselect-option").filter({hasText:"Example"}).click();
+      await expect(filter).toHaveValue("Example");
+      if (!await trigger.isVisible()) await page.locator(".filter-btn").click();
+    }
     const response = page.waitForResponse("**/torrents/facets");
     for (let attempt = 0; attempt < 3; attempt++) {
       const width = await filter.evaluate(s => s.clientWidth);
-      await filter.click({position: { x: attempt === 0 ? 20 : width - 14, y: 16 }});
+      await trigger.click({position: { x: attempt === 0 ? 20 : width - 14, y: 16 }});
       expect(await filter.evaluate(s => s.matches(":open"))).toBe(false);
       await expect(page.locator(".cselect-panel")).toHaveCount(attempt === 1 ? 0 : 1);
     }

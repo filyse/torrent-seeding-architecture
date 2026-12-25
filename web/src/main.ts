@@ -7625,11 +7625,25 @@ function mountListShell(root: HTMLElement): void {
 
   // Вторичные фильтры (статус/состояние/метка) спрятаны в поповер — панель остаётся чистой,
   // а активные фильтры показываются «чипсами» под строкой поиска и снимаются в один клик.
+  function filterField(title: string, select: HTMLSelectElement) {
+    select.setAttribute("aria-label", title);
+    // На ПК мышь попадает в контейнер, а не в нативный select. Сам select
+    // остаётся доступен клавиатуре и продолжает отображать живые счётчики.
+    const trigger = el("div", { className: "filter-trigger" }, [select]);
+    trigger.addEventListener("pointerdown", event => {
+      if (event.target !== trigger || event.button !== 0) return;
+      event.preventDefault();
+      void refreshFacets(true);
+      enhanceSelect(select);
+      selectToggles.get(select)?.();
+    });
+    return el("div", { className: "filter-popover__field" }, [el("span", {}, [title]), trigger]);
+  }
   const popover = el("div", { className: "filter-popover", hidden: "" }, [
-    el("label", { className: "filter-popover__field" }, [el("span", {}, ["Статус"]), statusSelect]),
-    el("label", { className: "filter-popover__field" }, [el("span", {}, ["Состояние"]), stateSelect]),
-    el("label", { className: "filter-popover__field" }, [el("span", {}, ["Метка"]), labelSelect]),
-    el("label", { className: "filter-popover__field" }, [el("span", {}, ["Движок"]), engineSelect]),
+    filterField("Статус", statusSelect),
+    filterField("Состояние", stateSelect),
+    filterField("Метка", labelSelect),
+    filterField("Движок", engineSelect),
   ]);
   const filterBadge = el("span", { className: "filter-btn__badge", hidden: "" });
   const filterBtn = el("button", {

@@ -4266,6 +4266,11 @@ body[data-view="cabinet"] #app { max-width: 82rem; }
   font-weight: 600;
 }
 
+.filter-trigger { cursor: pointer; }
+@media (pointer: fine) and (hover: hover) and (not (any-pointer: coarse)) {
+  .filter-trigger > select { pointer-events: none; }
+  .filter-trigger:hover > select { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+}
 .filter-popover__field .list-filter__select {
   width: 100%;
   max-width: none;
