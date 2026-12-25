@@ -1403,7 +1403,7 @@ function enhanceSelect(select: HTMLSelectElement): void {
 
   // Тач/перо: только системный пикер (iOS открывает его уже на касании, и наш
   // список появлялся вторым). Мышь — свой список, системное меню блокируем.
-  let lastPointer = "mouse";
+  let lastPointer = "";
   select.addEventListener("pointerdown", (ev) => {
     lastPointer = ev.pointerType || "mouse";
   });
@@ -1411,15 +1411,20 @@ function enhanceSelect(select: HTMLSelectElement): void {
     lastPointer = "touch";
   }, { passive: true });
   select.addEventListener("mousedown", (ev) => {
-    if (lastPointer !== "mouse" || coarsePointerOnly()) {
-      lastPointer = "mouse";
-      return;
-    }
+    // Тип текущего события точнее, чем основной способ ввода устройства.
+    const useNative = lastPointer ? lastPointer !== "mouse" : coarsePointerOnly();
+    lastPointer = "";
+    if (useNative || ev.button !== 0) return;
     ev.preventDefault();
     select.focus({ preventScroll: true });
     open ? close() : open_();
   });
   select.addEventListener("keydown", (ev) => {
+    if (ev.key === "F4" && !ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+      ev.preventDefault();
+      if (!ev.repeat) open ? close() : open_();
+      return;
+    }
     if (coarsePointerOnly()) return;
     if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(ev.key)) {
       ev.preventDefault();
@@ -7143,7 +7148,7 @@ function mountListShell(root: HTMLElement): void {
     const pull = () => void refreshFacets(true);
     sel.addEventListener("mousedown", pull);
     sel.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " " || ev.key === "ArrowDown" || ev.key === "ArrowUp") pull();
+      if (["Enter", " ", "ArrowDown", "ArrowUp", "F4"].includes(ev.key)) pull();
     });
   }
 

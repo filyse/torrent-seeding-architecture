@@ -51,3 +51,32 @@ for (const [index, name] of ["Раздача", "Есть пиры", "Example", "
     expect(requests).toBe(closed);
   });
 }
+
+test.describe("filter input modes", () => {
+  test.use({ hasTouch: true });
+  test("mouse and F4 use the styled list, taps keep the native picker", async ({ page }) => {
+    test.skip(!process.env.PLAYWRIGHT_BASE_URL);
+    await page.routeWebSocket("**/api/v1/ws", () => {});
+    await page.route("**/api/v1/**", route => {
+      const data: Record<string, unknown> = {
+        "/auth/me": { role: "admin", name: "test" },
+        "/torrents": { items: [], total: 0, limit: 50, offset: 0 },
+        "/torrents/facets": { total: 0, statuses: {}, states: {}, engines: {}, labels: {} },
+        "/session/stats": {},
+      };
+      return route.fulfill({ json: data[new URL(route.request().url()).pathname.slice(7)] ?? [] });
+    });
+    await page.goto("/");
+    const filter = page.locator(".filter-popover select").first();
+    const custom = page.locator(".cselect-panel");
+    for (const action of ["mouse", "F4", "touch"]) {
+      await page.locator(".filter-btn").click();
+      if (action === "touch") await filter.tap();
+      else if (action === "mouse") await filter.click();
+      else await filter.press("F4");
+      await expect(custom).toHaveCount(action === "touch" ? 0 : 1);
+      expect(await filter.evaluate(s => s.matches(":open"))).toBe(action === "touch");
+      await page.keyboard.press("Escape");
+    }
+  });
+});
