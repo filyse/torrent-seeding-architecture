@@ -20,7 +20,7 @@ for (const [index, name] of ["Раздача", "Есть пиры", "Example", "
         "/torrents/facets": {
           total: count, total_size: size, states: { peers: count }, statuses: { seeding: count },
           labels: count === 1 ? { Example: count } : { Example: count, NewLabel: 1 },
-          engines: count === 1 ? { b1: count } : { b1: count, c1: 1 },
+          engines: { a10: 0, a2: 0, a1: 0, b1: count, b2: 0, b3: 0, b4: 0, b5: 0, b6: 0, ...(count > 1 ? { c1: 1 } : {}) },
           label_sizes: { Example: size }, engine_sizes: { b1: size },
         },
       };
@@ -60,12 +60,22 @@ for (const [index, name] of ["Раздача", "Есть пиры", "Example", "
     const panel = page.locator(".cselect-panel");
     const item = panel.locator(".cselect-option").filter({ hasText: name });
     await expect(item).toContainText("1 шт");
+    if (index === 3) {
+      await expect(panel.locator(".is-group.is-disabled")).toHaveText(["Группа A", "Группа B"]);
+      await expect(panel.locator(".cselect-option").first()).toContainText("Все движки");
+      await expect(panel.locator(".is-nested").nth(1)).toHaveText(/^a2 /);
+      await panel.evaluate(el => { el.scrollTop = 40; });
+    }
     const start = Date.now();
     count = 2;
     await expect(item).toContainText("2 шт", { timeout: 3600 });
     console.log(name, Date.now() - start, "ms");
     if (index === 2) await expect(panel).toContainText("NewLabel");
-    if (index === 3) await expect(panel).toContainText("c1");
+    if (index === 3) {
+      await expect(panel.locator(".is-group")).toHaveText(["Группа A", "Группа B", "Группа C"]);
+      await expect(panel.locator(".is-nested").last()).toContainText("c1");
+      expect(await panel.evaluate(el => el.scrollTop)).toBe(40);
+    }
     if (index >= 2) await expect(item).toContainText("17.002 TB");
     await expect(panel).toBeVisible();
     await page.keyboard.press("Escape");

@@ -6513,6 +6513,10 @@ function showUpdateTorrentDialog(onDone: () => void): void {
   dismiss = presentModal(overlay);
 }
 
+function enginePrefix(id: string): string {
+  return id.match(/^[a-z]+/i)?.[0].toUpperCase() ?? "#";
+}
+
 function mountListShell(root: HTMLElement): void {
   const metaEl = el("div", { className: "app-header__meta" });
   const listHost = el("div", { id: "torrent-list-host" });
@@ -7077,10 +7081,31 @@ function mountListShell(root: HTMLElement): void {
   ): void {
     // Не теряем активный фильтр, если последнюю раздачу перенесли или переметили.
     if (selected && !values.includes(selected)) values.push(selected);
-    if (select.length === values.length + 1 && values.every((v, i) => select.options[i + 1].value === v)) return;
-    select.replaceChildren(...["", ...values].map((value) => {
-      const opt = new Option(value || title, value);
-      opt.dataset.base = value || title;
+    const grouped = select === engineSelect;
+    const rows = [{ value: "", text: title, heading: false }];
+    if (grouped) {
+      values.sort((a, b) => enginePrefix(a).localeCompare(enginePrefix(b)) || a.localeCompare(b, "en", { numeric: true }));
+    }
+    let previous = "";
+    for (const value of values) {
+      const prefix = grouped ? enginePrefix(value) : "";
+      if (prefix !== previous) {
+        rows.push({ value: "", text: prefix === "#" ? "Другие" : "Группа " + prefix, heading: true });
+        previous = prefix;
+      }
+      rows.push({ value, text: value, heading: false });
+    }
+    if (select.length === rows.length && rows.every((row, i) => {
+      const opt = select.options[i];
+      return opt.value === row.value && opt.dataset.base === row.text && opt.disabled === row.heading;
+    })) return;
+    select.replaceChildren(...rows.map(({ value, text, heading }) => {
+      const opt = new Option(text, value);
+      opt.dataset.base = text;
+      if (heading) {
+        opt.disabled = true;
+        opt.dataset.group = "1";
+      } else if (grouped && value) opt.dataset.nest = "1";
       return opt;
     }));
     select.value = selected;
@@ -7221,6 +7246,7 @@ function mountListShell(root: HTMLElement): void {
   ): void {
     if (!facets) return;
     for (const o of Array.from(sel.options)) {
+      if (o.dataset.group === "1") continue;
       const base = o.dataset.base ?? o.textContent ?? "";
       if (o.value === "") {
         o.textContent = base + fmtCountSize(facets.total, facets.total_size);
@@ -10304,7 +10330,7 @@ function mountEngineRegistryPanel(updated: () => void): HTMLElement {
           el("div", { className: "btn-row" }, [probeBtn, registerBtn, restoreBtn, restartBtn]),
           connOut,
         );
-        const prefix = e.id.match(/^[a-z]+/i)?.[0].toUpperCase() ?? "#";
+        const prefix = enginePrefix(e.id);
         let group = groups.get(prefix);
         if (!group) {
           group = el("div", { className: "ops-group" }, [el("span", {}, [prefix])]);
