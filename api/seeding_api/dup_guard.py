@@ -108,12 +108,16 @@ async def _engine_hashes(pool, engine_id: str) -> tuple[str, dict[str, int] | No
     except Exception as exc:  # noqa: BLE001
         log.info("dup guard: engine %s not checked: %s", engine_id, exc.__class__.__name__)
         return engine_id, None
+    return engine_id, runtime_hashes(runtime)
+
+
+def runtime_hashes(runtime: dict[int, dict]) -> dict[str, int]:
     found: dict[str, int] = {}
     for db_id, h in (runtime or {}).items():
         ih = normalize_info_hash(h.get("info_hash") if isinstance(h, dict) else None)
         if ih and ih not in found:
             found[ih] = int(db_id)
-    return engine_id, found
+    return found
 
 
 async def find_on_engines(

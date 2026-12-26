@@ -1,9 +1,32 @@
+import asyncio
 import base64
 import contextlib
 import os
+import time
 from collections.abc import AsyncIterator
+from functools import wraps
 
 import httpx
+
+from seeding_api.dup_guard import runtime_hashes
+
+# Интервал фонового опроса по умолчанию 10 с плюс время сбора.
+HASH_CACHE_TTL_S = 15.0
+
+
+def _changes_runtime(method):
+    @wraps(method)
+    async def wrapped(self, *args, **kwargs):
+        self._hash_snapshot = None
+        self._runtime_writes += 1
+        self._scan_generation += 1
+        try:
+            return await method(self, *args, **kwargs)
+        finally:
+            self._runtime_writes -= 1
+            self._scan_generation += 1
+
+    return wrapped
 
 
 def _retries() -> int:
@@ -47,6 +70,9 @@ class EngineClient:
     backoff. Кол-во ретраев — `SEEDING_ENGINE_HTTP_RETRIES` (по умолчанию 2)."""
 
     def __init__(self, base_url: str) -> None:
+        self._hash_snapshot: tuple[float, dict[str, int]] | None = None
+        self._runtime_writes = 0
+        self._scan_generation = 0
         self._base = base_url.rstrip("/")
         transport = httpx.AsyncHTTPTransport(
             retries=_retries(),
@@ -74,6 +100,7 @@ class EngineClient:
         r.raise_for_status()
         return r.json()
 
+    @_changes_runtime
     async def restart(self) -> dict:
         """Грациозный самоперезапуск движка (движок шлёт себе SIGTERM, контейнер поднимает
         политика рестарта Docker). Короткий таймаут: движок может закрыть соединение на выходе."""
@@ -81,6 +108,7 @@ class EngineClient:
         r.raise_for_status()
         return r.json()
 
+    @_changes_runtime
     async def register_torrent(self, db_id: int, magnet_uri: str | None, save_path: str) -> dict:
         r = await self._client.post(
             "/internal/v1/torrents",
@@ -89,6 +117,7 @@ class EngineClient:
         r.raise_for_status()
         return r.json()
 
+    @_changes_runtime
     async def register_torrent_file(
         self, db_id: int, torrent_bytes: bytes, save_path: str, seed_mode: bool = False
     ) -> dict:
@@ -177,6 +206,7 @@ class EngineClient:
         b64 = data.get("torrent_b64") if isinstance(data, dict) else None
         return base64.b64decode(b64) if b64 else None
 
+    @_changes_runtime
     async def import_local(
         self,
         db_id: int,
@@ -256,6 +286,7 @@ class EngineClient:
         r.raise_for_status()
         return r.json()
 
+    @_changes_runtime
     async def import_remote(self, db_id: int, content_iter: AsyncIterator[bytes]) -> dict:
         """Отправить tar-поток контента движку-приёмнику телом запроса (после stage-remote)."""
         r = await self._client.post(
@@ -275,6 +306,7 @@ class EngineClient:
         data = r.json()
         return bool(data.get("reachable")) if isinstance(data, dict) else False
 
+    @_changes_runtime
     async def import_direct(
         self, db_id: int, torrent_bytes: bytes, save_path: str, source_url: str
     ) -> dict:
@@ -343,6 +375,7 @@ class EngineClient:
         data = r.json()
         return int(data.get("written", 0)) if isinstance(data, dict) else 0
 
+    @_changes_runtime
     async def import_finalize(self, db_id: int) -> dict:
         r = await self._client.post(
             f"/internal/v1/torrents/{db_id}/import-finalize",
@@ -351,6 +384,7 @@ class EngineClient:
         r.raise_for_status()
         return r.json()
 
+    @_changes_runtime
     async def restore_from_disk(self, db_id: int, save_path: str) -> dict | None:
         r = await self._client.post(
             f"/internal/v1/torrents/{db_id}/restore-from-disk",
@@ -368,19 +402,41 @@ class EngineClient:
         r.raise_for_status()
         return r.json()
 
+    def recent_hashes(self) -> dict[str, int] | None:
+        snapshot = self._hash_snapshot
+        if snapshot is None or time.monotonic() - snapshot[0] >= HASH_CACHE_TTL_S:
+            return None
+        return snapshot[1]
+
     async def list_runtime(self) -> dict[int, dict]:
+        # Не публикуем снимок, пересёкшийся с записью или более новым опросом.
+        self._scan_generation += 1
+        generation = self._scan_generation
+        started = time.monotonic()
+        try:
+            rows = await self._fetch_runtime()
+            if generation == self._scan_generation and not self._runtime_writes:
+                self._hash_snapshot = (started, runtime_hashes(rows))
+            return rows
+        except (Exception, asyncio.CancelledError):
+            if generation == self._scan_generation:
+                self._hash_snapshot = None
+            raise
+
+    async def _fetch_runtime(self) -> dict[int, dict]:
         """Все рантайм-снапшоты движка одним запросом: {db_id: handle}.
 
         Нужно для списка раздач, чтобы не дёргать движок по одному торренту (N+1)."""
         r = await self._client.get("/internal/v1/torrents")
         r.raise_for_status()
         data = r.json()
+        if not isinstance(data, list):
+            raise ValueError("Invalid engine runtime list")
         out: dict[int, dict] = {}
-        if isinstance(data, list):
-            for h in data:
-                did = h.get("db_id") if isinstance(h, dict) else None
-                if did is not None:
-                    out[int(did)] = h
+        for h in data:
+            if not isinstance(h, dict) or h.get("db_id") is None:
+                raise ValueError("Invalid engine runtime entry")
+            out[int(h["db_id"])] = h
         return out
 
     async def get_migrate_progress(self, db_id: int) -> dict | None:
@@ -603,6 +659,7 @@ class EngineClient:
         r.raise_for_status()
         return r.json()
 
+    @_changes_runtime
     async def remove_from_runtime(
         self,
         db_id: int,

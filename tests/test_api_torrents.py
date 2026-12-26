@@ -621,6 +621,12 @@ def test_batch_reuses_engine_scan_only_inside_request(api_module, monkeypatch):
             scan.respond(200, json=[{"db_id": 78, "info_hash": "e" * 40}])
             assert upload("e").status_code == 409
             assert scan.call_count == 2
+            # Повторная проверка по свежему снимку, затем успешная запись сбрасывает его.
+            assert upload("e").status_code == 409
+            assert upload("f").status_code == 201
+            assert scan.call_count == 2
+            assert upload("e").status_code == 409
+            assert scan.call_count == 3
 
 
 async def test_batch_retries_only_failed_engine():

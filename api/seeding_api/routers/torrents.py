@@ -329,7 +329,12 @@ async def upload_torrent_files(
     seen_hashes: dict[str, str] = {}
     started = time.perf_counter()
     lookup_seconds = 0.0
-    batch_hashes: dict[str, dict[str, int]] = {}
+    batch_hashes = {}
+    for spec in pool.specs:
+        cached = pool.client_for(spec.id).recent_hashes()
+        if cached is not None:
+            batch_hashes[spec.id] = cached
+    cached_engines = len(batch_hashes)
     for uf in torrent_files:
         filename = (uf.filename or "").strip()
         try:
@@ -413,8 +418,8 @@ async def upload_torrent_files(
             items.append(BatchUploadItem(filename=filename or "(без имени)", ok=False, error=detail))
 
     log.info(
-        "upload-batch files=%d ok=%d duplicates=%d engines=%d lookup_ms=%.1f total_ms=%.1f",
-        len(torrent_files), ok, duplicates, len(batch_hashes), lookup_seconds * 1000,
+        "upload-batch files=%d ok=%d duplicates=%d engines=%d cached=%d lookup_ms=%.1f total_ms=%.1f",
+        len(torrent_files), ok, duplicates, len(batch_hashes), cached_engines, lookup_seconds * 1000,
         (time.perf_counter() - started) * 1000,
     )
     failed = len(torrent_files) - ok
