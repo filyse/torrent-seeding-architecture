@@ -5546,7 +5546,7 @@ async function loadTorrents(
     if (listState) params.set("state", listState);
     params.set("sort", listSort);
     const page = await fetchJson<TorrentPageOut>(`/torrents?${params.toString()}`, { signal });
-    if (gen !== listLoadGeneration) return;
+    if (signal.aborted || gen !== listLoadGeneration) return;
     listTotal = page.total;
     // Если из-за фильтра текущая страница ушла за пределы — вернёмся на последнюю и перезагрузим.
     const maxPage = Math.max(0, Math.ceil(listTotal / listPageSize) - 1);
@@ -5564,7 +5564,7 @@ async function loadTorrents(
     );
     opts.scheduleNext?.(items, opts.fastPoll ? { fast: true } : undefined);
   } catch (e) {
-    if (gen !== listLoadGeneration) return;
+    if (signal.aborted || gen !== listLoadGeneration) return;
     showToast(e instanceof Error ? e.message : String(e), true);
   } finally {
     if (gen === listLoadGeneration) listEl.classList.remove("is-loading");
