@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import re
+import time
 from urllib.parse import quote
 
 import httpx
@@ -326,6 +327,9 @@ async def upload_torrent_files(
     ok = 0
     duplicates = 0
     seen_hashes: dict[str, str] = {}
+    started = time.perf_counter()
+    lookup_seconds = 0.0
+    batch_hashes: dict[str, dict[str, int]] = {}
     for uf in torrent_files:
         filename = (uf.filename or "").strip()
         try:
@@ -348,7 +352,11 @@ async def upload_torrent_files(
                     )
                 )
                 continue
-            hit = await dup_guard.find_duplicate(session, pool, info_hash, prefer_engine=engine_id)
+            lookup_start = time.perf_counter()
+            hit = await dup_guard.find_duplicate(
+                session, pool, info_hash, prefer_engine=engine_id, batch_hashes=batch_hashes
+            )
+            lookup_seconds += time.perf_counter() - lookup_start
             if hit is not None:
                 duplicates += 1
                 if info_hash:
@@ -404,6 +412,11 @@ async def upload_torrent_files(
             detail = str(exc).strip() or exc.__class__.__name__
             items.append(BatchUploadItem(filename=filename or "(без имени)", ok=False, error=detail))
 
+    log.info(
+        "upload-batch files=%d ok=%d duplicates=%d engines=%d lookup_ms=%.1f total_ms=%.1f",
+        len(torrent_files), ok, duplicates, len(batch_hashes), lookup_seconds * 1000,
+        (time.perf_counter() - started) * 1000,
+    )
     failed = len(torrent_files) - ok
     if ok == 0 and duplicates > 0 and duplicates == failed:
         # Все файлы пакета — дубли: отвечаем 409, чтобы интерфейс показал предупреждение.
@@ -465,6 +478,7 @@ async def replace_torrent(
     удаления файлов, новый .torrent добавляется в тот же путь с recheck — уже скачанные
     серии засчитываются, докачивается только новое, затем встаёт на раздачу. Движок и
     путь наследуются от заменяемой раздачи (выбирать вручную не нужно)."""
+    started = time.perf_counter()
     filename = (torrent_file.filename or "").strip()
     if not filename.lower().endswith(".torrent"):
         raise HTTPException(status_code=422, detail="only .torrent files are supported")
@@ -496,6 +510,8 @@ async def replace_torrent(
         raise HTTPException(status_code=502, detail="engine unavailable") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        log.info("replace id=%d total_ms=%.1f", torrent_id, (time.perf_counter() - started) * 1000)
 
 
 @router.post("/url", response_model=TorrentOut, status_code=201)

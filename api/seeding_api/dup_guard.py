@@ -116,12 +116,20 @@ async def _engine_hashes(pool, engine_id: str) -> tuple[str, dict[str, int] | No
     return engine_id, found
 
 
-async def find_on_engines(pool, info_hash: str, prefer_engine: str | None = None) -> DuplicateHit | None:
+async def find_on_engines(
+    pool, info_hash: str, prefer_engine: str | None = None,
+    *, batch_hashes: dict[str, dict[str, int]] | None = None,
+) -> DuplicateHit | None:
     ids = [s.id for s in pool.specs]
     if not ids:
         return None
-    results = await asyncio.gather(*(_engine_hashes(pool, eid) for eid in ids))
-    hits = [(eid, m[info_hash]) for eid, m in results if m and info_hash in m]
+    # Только на время одного upload-batch. Не кешируем ошибки связи.
+    hashes = batch_hashes if batch_hashes is not None else {}
+    missing = [eid for eid in ids if eid not in hashes]
+    if missing:
+        results = await asyncio.gather(*(_engine_hashes(pool, eid) for eid in missing))
+        hashes.update((eid, m) for eid, m in results if m is not None)
+    hits = [(eid, hashes[eid][info_hash]) for eid in ids if info_hash in hashes.get(eid, {})]
     if not hits:
         return None
     for eid, db_id in hits:
@@ -131,7 +139,10 @@ async def find_on_engines(pool, info_hash: str, prefer_engine: str | None = None
     return DuplicateHit(hits[0][0], hits[0][1], "engine")
 
 
-async def find_duplicate(session, pool, info_hash: str | None, prefer_engine: str | None = None) -> DuplicateHit | None:
+async def find_duplicate(
+    session, pool, info_hash: str | None, prefer_engine: str | None = None,
+    *, batch_hashes: dict[str, dict[str, int]] | None = None,
+) -> DuplicateHit | None:
     """Где уже есть торрент с этим хешем: сначала каталог, потом живые движки."""
     ih = normalize_info_hash(info_hash)
     if not ih:
@@ -144,4 +155,4 @@ async def find_duplicate(session, pool, info_hash: str | None, prefer_engine: st
         row = await repo.get_by_info_hash_ci(ih)
     if row is not None:
         return DuplicateHit(row.engine_id, row.id, "db")
-    return await find_on_engines(pool, ih, prefer_engine)
+    return await find_on_engines(pool, ih, prefer_engine, batch_hashes=batch_hashes)

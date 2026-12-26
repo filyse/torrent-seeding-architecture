@@ -592,3 +592,52 @@ def test_list_marks_torrents_of_offline_engine(api_module):
                 assert client.get("/api/v1/torrents/facets").json()["states"]["engine_offline"] == 1
             finally:
                 engine_health.reset()
+
+
+def test_batch_reuses_engine_scan_only_inside_request(api_module, monkeypatch):
+    from seeding_api import dup_guard
+
+    monkeypatch.setenv("SEEDING_RUNTIME_SNAPSHOT_INTERVAL", "0")
+    monkeypatch.setenv("SEEDING_ENGINE_RESTORE", "0")
+    monkeypatch.setattr(dup_guard, "info_hash_from_torrent_bytes", lambda data: data.decode() * 40)
+    with respx.mock(assert_all_called=False) as mock:
+        _wire_engine_mocks(mock)
+        scan = mock.get(f"{ENGINE}/internal/v1/torrents").respond(
+            200, json=[{"db_id": 77, "info_hash": "c" * 40}]
+        )
+        with TestClient(api_module.app) as client:
+            def upload(keys):
+                return client.post("/api/v1/torrents/upload-batch", data={"save_path": "/data"}, files=[
+                    ("torrent_files", (key + ".torrent", key.encode())) for key in keys
+                ])
+
+            result = upload("abcdab")
+            assert result.status_code == 201, result.text
+            assert result.json()["ok"] == 3
+            assert result.json()["duplicates"] == 3
+            assert scan.call_count == 1
+            assert upload("a").status_code == 409
+            assert scan.call_count == 1
+            scan.respond(200, json=[{"db_id": 78, "info_hash": "e" * 40}])
+            assert upload("e").status_code == 409
+            assert scan.call_count == 2
+
+
+async def test_batch_retries_only_failed_engine():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from seeding_api.dup_guard import find_on_engines
+
+    good = AsyncMock(return_value={})
+    retry = AsyncMock(side_effect=[httpx.ReadTimeout("timeout"), {7: {"info_hash": "b" * 40}}])
+    pool = SimpleNamespace(
+        specs=[SimpleNamespace(id="a1"), SimpleNamespace(id="b1")],
+        client_for=lambda eid: SimpleNamespace(list_runtime=good if eid == "a1" else retry),
+    )
+    cache = {}
+    assert await find_on_engines(pool, "a" * 40, batch_hashes=cache) is None
+    hit = await find_on_engines(pool, "b" * 40, batch_hashes=cache)
+    assert hit.engine_id == "b1"
+    assert good.await_count == 1
+    assert retry.await_count == 2
